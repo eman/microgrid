@@ -689,6 +689,26 @@ def _part_problems(config: PlantConfig) -> list[str]:
 # The rules across parts ---------------------------------------------------------------
 
 
+def _inert_rules(reserve_soc: float, dispatch: Dispatch) -> list[str]:
+    """A plant file's rules that could never act: a grid-charge window to a target, or a
+    hold rule for sessions starting below an SOC, at or below the battery's reserve,
+    which its SOC never falls below. A plant made in code may have them: one keeping a
+    reserve above its configured one (``Plant.with_reserve``) keeps its rules, as its
+    battery may start below that reserve, where they still act."""
+    errors: list[str] = []
+    for i, window in enumerate(dispatch.grid_charge):
+        if window.target_soc <= reserve_soc:
+            errors.append(
+                f"dispatch.grid_charge[{i}].target_soc: must be above the battery's reserve"
+            )
+    for i, rule in enumerate(dispatch.hold_rules):
+        if rule.start_below_soc <= reserve_soc:
+            errors.append(
+                f"dispatch.hold_rules[{i}].start_below_soc: must be above the battery's reserve"
+            )
+    return errors
+
+
 def _cross_problems(config: PlantConfig) -> list[str]:  # one list of rules
     """The rules across parts, on parts that are each sound."""
     errors: list[str] = []
@@ -778,8 +798,6 @@ def _cross_problems(config: PlantConfig) -> list[str]:  # one list of rules
         where = f"dispatch.grid_charge[{i}]"
         if part is None:
             errors.append(f"{where}: a grid-charge window needs a battery")
-        elif window.target_soc <= part.battery.reserve_soc:
-            errors.append(f"{where}.target_soc: must be above the battery's reserve")
         spans.append((where, window.start, window.end))
     for i, export in enumerate(dispatch.export_windows):
         where = f"dispatch.export_windows[{i}]"
@@ -804,12 +822,10 @@ def _cross_problems(config: PlantConfig) -> list[str]:  # one list of rules
             elif export.power_kw > grid.export_limit_kw:
                 errors.append(f"{where}.power_kw: above the grid's export limit")
         spans.append((where, export.start, export.end))
-    for i, rule in enumerate(dispatch.hold_rules):
+    for i in range(len(dispatch.hold_rules)):
         where = f"dispatch.hold_rules[{i}]"
         if part is None:
             errors.append(f"{where}: a hold rule needs a battery")
-        elif rule.start_below_soc <= part.battery.reserve_soc:
-            errors.append(f"{where}.start_below_soc: must be above the battery's reserve")
         if not dc_loads:
             errors.append(f"{where}: a hold rule needs a DC-bus load (its session is one's draw)")
     for a, (first, start_a, end_a) in enumerate(spans):
@@ -1010,6 +1026,8 @@ class _Reader:
             if "meters" in top
             else None
         )
+        if battery is not None and dispatch is not None:
+            self.errors += _inert_rules(battery.battery.reserve_soc, dispatch)
         if self.errors:
             raise PlantConfigError(self.errors)
         return PlantConfig(

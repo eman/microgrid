@@ -18,7 +18,12 @@ Each user-visible change, under the release it ships in.
   form's new "Battery reserve the plant keeps" entity, which publishes a new
   valuation within the minute when the reserve changes. A `LiveSession` reads it from
   `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.
-  All additive: `sources/1`,
+  The integration's battery floor sensor draws down to the reported reserve too, and
+  is unknown while it cannot be read. `Plant.with_reserve` keeps grid-charge windows
+  and hold rules at or below the new floor (it dropped them): they never act on a
+  battery at or above it, and still act on one that starts below a reported reserve.
+  A `PlantConfig` made in code may therefore have them; a plant file is still refused
+  them. All additive: `sources/1`,
   `dataset/1`, `valuation/2` (a new cause), `engine-api/6` and `pricing/1.4` are
   unchanged.
 

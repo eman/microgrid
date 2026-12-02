@@ -11,7 +11,7 @@ cause (R-7).
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -305,3 +305,43 @@ def test_a_session_reads_the_reserve_it_is_opened_for() -> None:
     for k in range(11):
         value = plain.update(_reading(NOW + k * MIN, 0.38, None), valuation, NOW + HOUR)
     assert Cause.RESERVE_SOC not in value.degraded
+
+
+def test_the_first_warm_up_does_not_take_a_price_made_on_another_reserve() -> None:
+    """Valued on the configured reserve, the battery serving at 45 %; the plant then
+    reports 90 %: the warm-up does not publish the valuation's battery price, made on a
+    floor the plant no longer keeps."""
+    engine = Engine(_config())
+    valuation = engine.value(_with(None), at=NOW)
+    assert valuation.slots[0].regime == "battery"
+    session = engine.live_session(reserve=True)
+    value = session.update(_reading(NOW + MIN, SOC, 0.9), valuation, NOW + HOUR)
+    assert value.regime == "import"
+    assert value.marginal_cost == value.p_import
+    # The same reserve as the valuation's: the warm-up takes its price.
+    same = engine.live_session(reserve=True)
+    warm = same.update(_reading(NOW + MIN, SOC, 0.1), valuation, NOW + HOUR)
+    assert warm.kind is ValuationKind.STORED_VALUE_V1
+    assert warm.marginal_cost == valuation.slots[0].marginal_cost
+
+
+def test_a_session_for_the_reserve_runs_on_a_plant_without_a_battery() -> None:
+    config = EngineConfig(plant=Plant(example_plant("pv_only", BERLIN)), horizon=6 * HOUR)
+    session = Engine(config).live_session(reserve=True)
+    reading = LiveReading(
+        at=NOW, load_kw=0.6, soc=None, dispatch_as_modelled=None, meters={"pv": 0.2, "grid": 0.4}
+    )
+    assert session.update(reading, None, None).kind is ValuationKind.UNPRICED
+
+
+def test_a_grid_charge_window_below_the_reported_reserve_still_charges() -> None:
+    """At 20 % with a window to 60 % (01:00-05:00 CET) and 65 % reported: the grid
+    charges the battery to 60 % as the plant's window does, and the battery, below the
+    reserve, gives none of it."""
+    night = datetime(2026, 11, 16, 0, 3, 7, tzinfo=UTC)  # 01:03 CET
+    inputs = replace(_inputs(soc=0.2, at=night), reserve_soc=_reserve(0.65, night))
+    valuation = Engine(_config()).value(inputs, at=night)
+    assert valuation.model is not None
+    trace = valuation.model.flows[0]
+    assert max(f.soc_end or 0.0 for f in trace) == pytest.approx(0.6)
+    assert all(f.battery_out == pytest.approx(0.0, abs=1e-9) for f in trace)

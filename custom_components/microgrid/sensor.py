@@ -51,10 +51,27 @@ def _live(snapshot: Snapshot, read: Callable[[Any], Any]) -> Any:
 
 
 def _floor(snapshot: Snapshot, coordinator: MicrogridCoordinator) -> float | None:
+    """What the next kWh drawn costs, down to the reserve the plant keeps: the one it
+    reports, where one is configured and above the plant file's; unknown where it is
+    configured and cannot be read (R-7), and nothing to draw at or above saturation."""
     lots = snapshot.lots
     plant = coordinator.setup.plant
-    if lots is None or plant.storage is None:
+    storage = plant.storage
+    if lots is None or storage is None:
         return None
+    telemetry = coordinator.telemetry
+    if telemetry is not None and telemetry.reserve is not None:
+        now = dt_util.utcnow()
+        series = telemetry.reserve_series(now, coordinator.vouched_until(now))
+        known = series is not None and series.samples and series.known_until >= now
+        reserve = series.samples[-1].value if known and series is not None else None
+        tolerance = coordinator.setup.engine.soc_tolerance
+        if reserve is None or not -tolerance <= reserve <= 1 + tolerance:
+            return None
+        if reserve >= storage.saturation_soc:
+            return None  # the plant keeps all it holds
+        if reserve > storage.reserve_soc:
+            plant = plant.with_reserve(reserve)
     return floor_per_kwh(lots.held, plant.battery, draw_kwh=_FLOOR_KWH, draw_kw=_FLOOR_KW)
 
 

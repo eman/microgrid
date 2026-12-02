@@ -1129,7 +1129,9 @@ class LiveSession:
             else None,
             meters={name: Series(tuple(kept), now) for name, kept in self._meters.items()},
             measured_load=Series(tuple(self._load), now),
-            reserve_soc=Series(tuple(self._reserve), now) if self._reads_reserve else None,
+            reserve_soc=Series(tuple(self._reserve), now)
+            if self._reads_reserve and (has_battery or reading.reserve_soc is not None)
+            else None,
         )
         return self._engine.live(
             inputs, at=now, valuation=valuation, valid_until=valid_until, external=reading.external
@@ -1252,6 +1254,13 @@ def _live_value(
     elif valuation.model is None:
         causes.append(Cause.PLANT_MODEL)
 
+    # The valuation's price stands through the first warm-up only on the floor it ran on:
+    # a reserve reported now that differs from it is a plant the valuation did not price.
+    if reserve_given and valuation.model is not None:
+        ran_on = (valuation.model.released or valuation.model.plant).storage
+        now_on = plant.storage
+        if ran_on is None or now_on is None or ran_on.reserve_soc != now_on.reserve_soc:
+            first_warm_up = False
     if (
         causes == [Cause.SMOOTHING]
         and not external

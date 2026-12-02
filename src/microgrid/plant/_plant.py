@@ -156,17 +156,16 @@ class Plant:
                 f"{part.battery.reserve_soc} to below saturation"
             )
         battery = replace(part.battery, reserve_soc=soc)
-        # The rules the floor bounds: a grid-charge window to a target at or below it,
-        # or a hold rule for sessions starting below it, can no longer act; an export
-        # window stops at it.
+        # An export window stops at the floor. A grid-charge window, or a hold rule, at
+        # or below it is kept: it never acts on a battery at or above the floor, and
+        # still acts on one that starts below it (a reserve the plant reports above
+        # its SOC: the grid still charges it to the window's target).
         dispatch = self.config.dispatch
         dispatch = replace(
             dispatch,
-            grid_charge=tuple(w for w in dispatch.grid_charge if w.target_soc > soc),
             export_windows=tuple(
                 replace(w, floor_soc=max(w.floor_soc, soc)) for w in dispatch.export_windows
             ),
-            hold_rules=tuple(r for r in dispatch.hold_rules if r.start_below_soc > soc),
         )
         return Plant(
             replace(self.config, battery=replace(part, battery=battery), dispatch=dispatch)

@@ -278,9 +278,6 @@ class Measured:
     #: The SOC's unit where the entity states none (``%``; empty: a fraction); the
     #: reserve's too.
     soc_unit: str = "%"
-    #: The entity whose state is the reserve the plant keeps now, as its SOC is (a
-    #: backup SOC): the engine's ``reserve_soc``. None: the configured reserve alone.
-    reserve: str | None = None
     meters: Mapping[str, str] = field(default_factory=dict)
     house: str | None = None
     #: The entity whose state is the plant's mode, and the modes that run the modelled
@@ -296,6 +293,9 @@ class Measured:
     export_price: str | None = None
     #: The battery inverter's AC power, > 0 out (for ``fetch``: fit-battery).
     inverter: str | None = None
+    #: The entity whose state is the reserve the plant keeps now, as its SOC is (a
+    #: backup SOC): the engine's ``reserve_soc``. None: the configured reserve alone.
+    reserve: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
