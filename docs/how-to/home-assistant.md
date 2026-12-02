@@ -55,6 +55,8 @@ keep or change. It asks, in order:
    keeps: an entity whose state is the SOC it will not discharge below now (an
    inverter's backup SOC). Where the plant raises it, as some do in winter, the
    battery offers only what lies above it ([reserve](../concepts/inputs.md#reserve)).
+   The plant may change it at any time; a change publishes a new valuation within the
+   minute.
 
    **Each meter's sign is checked.** The Energy dashboard's power sensors have a
    convention of their own: its grid sensor is positive importing, as the plant's grid

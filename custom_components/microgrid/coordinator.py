@@ -457,6 +457,11 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 pv_issued_at=_issued(self._received.get(CONF_PV_FORECAST)),
                 load_issued_at=_issued(self._received.get(CONF_LOAD_FORECAST)),
                 prices={slot.start: (slot.p_import, slot.p_export) for slot in valuation.slots},
+                reserve=(
+                    inputs.reserve_soc.samples[-1].value
+                    if inputs.reserve_soc is not None and inputs.reserve_soc.samples
+                    else None
+                ),
             )
             assessment = Assessment(valuation.kind, tuple(map(str, valuation.degraded)))
             reason = decide(self.policy, valuation.now, self._last, basis, assessment)

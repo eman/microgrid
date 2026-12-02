@@ -59,6 +59,17 @@ def test_a_valuation_is_published_on_a_new_basis_or_its_timer() -> None:
         IssuePolicy(refresh=timedelta(minutes=40))
 
 
+def test_a_new_reserve_is_a_new_basis() -> None:
+    """The plant raising its reserve (ahead of a storm, say) is published within the
+    minute, not at the next refresh."""
+    policy = IssuePolicy()
+    held = Basis(pv_issued_at=T0, prices={T0: (0.3, 0.05)}, load_issued_at=T0, reserve=0.4)
+    last = LastIssue(T0, T0 + policy.valid_for, held, OK)
+    assert decide(policy, T0 + 2 * MINUTE, last, held, OK) is None
+    raised = Basis(pv_issued_at=T0, prices={T0: (0.3, 0.05)}, load_issued_at=T0, reserve=0.6)
+    assert decide(policy, T0 + 2 * MINUTE, last, raised, OK) is Reason.FORECAST_BASIS
+
+
 def test_measured_states_become_series_in_the_engines_units() -> None:
     measured = Measured(
         soc="sensor.soc",

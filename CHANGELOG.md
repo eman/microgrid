@@ -15,7 +15,8 @@ Each user-visible change, under the release it ships in.
   given, nothing changes. The `microgrid` command reads it from `[measured] reserve`
   in a `sources/1` file (`now`, `fetch`) and from a dataset's `reserve_soc` entry
   (`value`, `live`, `replay`); the Home Assistant integration from the measured
-  form's new "Battery reserve the plant keeps" entity. A `LiveSession` reads it from
+  form's new "Battery reserve the plant keeps" entity, which publishes a new
+  valuation within the minute when the reserve changes. A `LiveSession` reads it from
   `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.
   All additive: `sources/1`,
   `dataset/1`, `valuation/2` (a new cause), `engine-api/6` and `pricing/1.4` are
