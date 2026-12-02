@@ -171,6 +171,7 @@ def engine_inputs(
         dc_load=dc_load,
         soc=read.soc,
         dispatch_as_modelled=read.dispatch_as_modelled,
+        reserve_soc=read.reserve_soc if plant.storage is not None else None,
         meters=dict(meters or {}) if plant.storage is not None else {},
         lots=lots if plant.storage is not None else None,
     )
@@ -367,8 +368,8 @@ def _meter_series(setup: Setup, dataset: Dataset) -> dict[str, Series[float]]:
 
 
 def _measured(setup: Setup, dataset: Dataset, stale_after: timedelta) -> _Measured:
-    """The meters, the house load, the SOC and the dispatch as series, with no value where
-    the heartbeat was silent longer than ``stale_after``."""
+    """The meters, the house load, the SOC, the dispatch and the reserve as series, with
+    no value where the heartbeat was silent longer than ``stale_after``."""
     meters = _meter_series(setup, dataset)
     house = dataset.series(HOUSE)
     beats = dataset.series(HEARTBEAT)
@@ -377,6 +378,7 @@ def _measured(setup: Setup, dataset: Dataset, stale_after: timedelta) -> _Measur
         prices=None,
         soc=read.soc,
         dispatch_as_modelled=read.dispatch_as_modelled,
+        reserve_soc=read.reserve_soc,
         meters=meters,
         measured_load=(
             None if house is None else _floor(normalise(cast("Series[float]", house), "power"))
@@ -394,6 +396,7 @@ def _measured(setup: Setup, dataset: Dataset, stale_after: timedelta) -> _Measur
             prices=None,
             soc=vouched(measured.soc),
             dispatch_as_modelled=vouched(measured.dispatch_as_modelled),
+            reserve_soc=vouched(measured.reserve_soc),
             meters={name: _vouched(series, spans) for name, series in meters.items()},
             measured_load=vouched(measured.measured_load),
         ),

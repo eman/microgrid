@@ -271,12 +271,16 @@ type LoadSource = Emhass | Predbat | EntityForecast | ActionForecast
 @dataclass(frozen=True, slots=True)
 class Measured:
     """What is measured, read from Home Assistant: the SOC, the plant's meters by the
-    plant's names, the house meter, and whether the plant runs the dispatch its model
-    describes."""
+    plant's names, the house meter, whether the plant runs the dispatch its model
+    describes, and the reserve it keeps."""
 
     soc: str | None = None
-    #: The SOC's unit where the entity states none (``%``; empty: a fraction).
+    #: The SOC's unit where the entity states none (``%``; empty: a fraction); the
+    #: reserve's too.
     soc_unit: str = "%"
+    #: The entity whose state is the reserve the plant keeps now, as its SOC is (a
+    #: backup SOC): the engine's ``reserve_soc``. None: the configured reserve alone.
+    reserve: str | None = None
     meters: Mapping[str, str] = field(default_factory=dict)
     house: str | None = None
     #: The entity whose state is the plant's mode, and the modes that run the modelled
@@ -704,6 +708,7 @@ class _Reader:
                 "from",
                 "soc",
                 "soc_unit",
+                "reserve",
                 "meters",
                 "house",
                 "dispatch",
@@ -744,6 +749,7 @@ class _Reader:
         return Measured(
             soc=self.text(data, "soc", where),
             soc_unit=soc_unit,
+            reserve=self.text(data, "reserve", where),
             meters=dict(meters),
             house=self.text(data, "house", where),
             dispatch=dispatch,

@@ -324,7 +324,8 @@ What the plant measures, read from Home Assistant.
 |---|---|---|---|
 | `from` | required | | `"home_assistant"` |
 | `soc` | none | `now`, `fetch` | the battery's SOC |
-| `soc_unit` | `"%"` | `now`, `fetch` | the SOC's unit where its entity states none; empty: a fraction |
+| `soc_unit` | `"%"` | `now`, `fetch` | the SOC's unit where its entity states none; empty: a fraction. The reserve's too |
+| `reserve` | none | `now`, `fetch` | an entity whose state is the [reserve](../concepts/inputs.md#reserve) the plant keeps now (a backup SOC), in an SOC's unit. Named and unreadable, the valuation falls back (`reserve_soc`) |
 | `dispatch` | none | `now`, `fetch` | an entity whose state is the plant's mode |
 | `modelled_modes` | required with `dispatch` | `now`, `fetch` | the modes in which the plant runs the dispatch its model describes |
 | `dispatch_as_modelled` | none | `now` | `true` or `false` for always, in place of `dispatch` (not both) |

@@ -3,13 +3,13 @@ dataset (``microgrid fetch``), for the commands that score against the meters
 (``check-plant``, ``ledger``, ``fit-battery``).
 
 From the ``[measured]`` section: the plant's meters by the plant's names, the SOC, the
-house meter, the inverter's AC meter, the recorded import and export prices, and the
-plant's mode. Each is read as Home Assistant's recorder kept it (its changes; ten days
-by default) and in the unit its entity states now; recorded prices are written per
-kWh. The heartbeat, the series whose samples prove the readings were flowing, is the
-``heartbeat`` entity's, else the house meter's (one or the other is required): choose
-one that reports every few seconds, as a silence longer than the telemetry limit marks
-the meters unknown.
+reserve, the house meter, the inverter's AC meter, the recorded import and export
+prices, and the plant's mode. Each is read as Home Assistant's recorder kept it (its
+changes; ten days by default) and in the unit its entity states now; recorded prices
+are written per kWh. The heartbeat, the series whose samples prove the readings were
+flowing, is the ``heartbeat`` entity's, else the house meter's (one or the other is
+required): choose one that reports every few seconds, as a silence longer than the
+telemetry limit marks the meters unknown.
 
 Forecasts are not fetched: Home Assistant does not keep what a forecaster published in a
 form that says what was known when. A dataset for ``value``, ``live`` or ``replay``
@@ -27,6 +27,7 @@ from microgrid.cli.dataset import (
     HOUSE,
     IMPORT_PRICE,
     INVERTER,
+    RESERVE,
     SOC,
     Entry,
 )
@@ -56,6 +57,7 @@ async def fetch_measured(
     for name, entity in (
         (HOUSE, measured.house),
         (SOC, measured.soc),
+        (RESERVE, measured.reserve),
         (INVERTER, measured.inverter),
         (IMPORT_PRICE, measured.import_price),
         (EXPORT_PRICE, measured.export_price),
@@ -81,7 +83,7 @@ async def fetch_measured(
         rows = history.get(entity, [])
         state = await client.get_state(entity)
         unit = state.get("attributes", {}).get("unit_of_measurement")
-        if name == SOC and not unit:
+        if name in (SOC, RESERVE) and not unit:
             unit = measured.soc_unit
         samples = tuple(Sample(max(at, start), _number(value)) for at, value in rows)
         if name in (IMPORT_PRICE, EXPORT_PRICE):

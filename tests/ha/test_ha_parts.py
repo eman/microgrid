@@ -87,6 +87,17 @@ def test_measured_states_become_series_in_the_engines_units() -> None:
     always = Telemetry(Measured(soc="sensor.soc", dispatch_as_modelled=True), {})
     found = always.dispatch_series(now)
     assert found is not None and found.samples[0].value is True
+    assert always.reserve_series(now) is None  # none configured
+
+
+def test_the_reserve_is_a_fraction_and_unknown_until_it_reports() -> None:
+    telemetry = Telemetry(Measured(soc="sensor.soc", reserve="number.backup_soc"), {})
+    waiting = telemetry.reserve_series(T0)
+    assert waiting is not None and waiting.samples == ()  # configured, not yet reported
+    telemetry.add("number.backup_soc", ("40", "%", T0))
+    telemetry.add("number.backup_soc", ("unavailable", None, T0 + MINUTE))
+    found = telemetry.reserve_series(T0 + 2 * MINUTE)
+    assert found is not None and [s.value for s in found.samples] == [0.4, None]
 
 
 async def test_the_tracker_keeps_the_lots_the_offline_ledger_gives() -> None:

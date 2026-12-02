@@ -51,7 +51,10 @@ keep or change. It asks, in order:
    unknown, not as steady values, in the valuation, the live value and the battery's
    ledger. The recorded import and export prices, both or neither, are optional too:
    entities whose state is the price in force, which the battery's ledger reads (per
-   kWh, from their unit, in Home Assistant's currency).
+   kWh, from their unit, in Home Assistant's currency). So is the reserve the plant
+   keeps: an entity whose state is the SOC it will not discharge below now (an
+   inverter's backup SOC). Where the plant raises it, as some do in winter, the
+   battery offers only what lies above it ([reserve](../concepts/inputs.md#reserve)).
 
    **Each meter's sign is checked.** The Energy dashboard's power sensors have a
    convention of their own: its grid sensor is positive importing, as the plant's grid

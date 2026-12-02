@@ -27,6 +27,7 @@ _REDACT = {
     "last_polled",
     "config_entry",
     "soc",
+    "reserve",
     "house",
     "dispatch",
     "heartbeat",

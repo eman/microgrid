@@ -63,6 +63,7 @@ from microgrid.engine._supply import Step, supply_stack
 from microgrid.engine._surplus import PvMaybe, forecast_surplus
 from microgrid.engine._timeline import SLOT, horizon_slots, slot_floor
 from microgrid.engine._value import (
+    MODEL,
     OBSERVED,
     BatteryValue,
     Model,
@@ -386,6 +387,21 @@ def _soc(value: float | None, tolerance: float) -> float | None:
     return min(max(value, 0.0), 1.0)
 
 
+def _reserved(config: EngineConfig, reserve: float | None) -> EngineConfig:
+    """``config`` with its plant keeping the reserve the plant reports
+    (:attr:`Inputs.reserve_soc`), where that is above the configured one: the battery's
+    floor for the whole run. A reserve at or above saturation keeps all the battery
+    holds: the floor sits the model's own SOC noise (``MODEL.soc``) below saturation,
+    where the price rule reads the battery as both full and empty."""
+    storage = config.plant.storage
+    if reserve is None or storage is None or reserve <= storage.reserve_soc:
+        return config
+    floor = min(reserve, storage.saturation_soc - MODEL.soc)
+    if floor <= storage.reserve_soc:
+        return config
+    return replace(config, plant=config.plant.with_reserve(floor))
+
+
 #: PV per slot at its quantiles, None where a slot has none.
 type _PvSlots = Sequence[Quantiles | None]
 
@@ -464,6 +480,9 @@ class _Resolved:
     load_source: str | None
     #: The battery's lots in force at the moment (None: none given).
     lots: Lots | None = None
+    #: The reserve the plant reports keeping at the moment (None: none given, or
+    #: unknown).
+    reserve: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,12 +598,12 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     has_pv, has_battery = plant.has_pv, plant.storage is not None
     if not has_pv and inputs.pv is not None:
         raise ValueError("the plant has no PV: pass no PV forecast")
-    measured = (inputs.soc, inputs.dispatch_as_modelled)
+    measured = (inputs.soc, inputs.dispatch_as_modelled, inputs.reserve_soc)
     if not has_battery and any(
         series is not None and any(s.value is not None for s in series.samples)
         for series in measured
     ):
-        raise ValueError("the plant has no battery: pass no SOC or dispatch")
+        raise ValueError("the plant has no battery: pass no SOC, dispatch or reserve")
     if inputs.prices is None:
         return _Unpriced(now, None)
     slot = config.slot
@@ -659,6 +678,8 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     soc_read = reading_at(inputs.soc, at)
     soc = _soc(soc_read.value, config.soc_tolerance)
     dispatch = reading_at(inputs.dispatch_as_modelled, at)
+    reserve_read = reading_at(inputs.reserve_soc, at)
+    reserve = _soc(reserve_read.value, config.soc_tolerance)
 
     def load_of(series: Series[Forecast[float]] | None) -> Composed[float] | None:
         if series is None:
@@ -685,6 +706,10 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     if has_battery:
         states[Cause.BATTERY_SOC] = InputState(as_of=soc_read.as_of, usable=soc is not None)
         states[Cause.WORK_MODE] = InputState(as_of=dispatch.as_of, usable=dispatch.value is True)
+        if inputs.reserve_soc is not None:
+            states[Cause.RESERVE_SOC] = InputState(
+                as_of=reserve_read.as_of, usable=reserve is not None
+            )
     states[Cause.LOAD_FORECAST] = InputState(as_of=load_as_of, usable=load_known)
 
     unknown: tuple[float | None, ...] = (None,) * len(starts)
@@ -717,6 +742,7 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
         load_gap=load_gap,
         load_source=load.source if load is not None else None,
         lots=_lots_at(inputs, at) if has_battery else None,
+        reserve=reserve if has_battery else None,
     )
 
 
@@ -985,8 +1011,9 @@ class Engine:
         resolved = _resolve_inputs(self.config, inputs, at)
         if isinstance(resolved, _Unpriced):
             return _unpriced(resolved)
+        config = _reserved(self.config, resolved.reserve)
         return _value_resolved(
-            self.config, resolved, held=_held_now(self.config, inputs, resolved.now, resolved.soc)
+            config, resolved, held=_held_now(config, inputs, resolved.now, resolved.soc)
         )
 
     def live(
@@ -1117,9 +1144,17 @@ def _live_value(
     if stray:
         raise ValueError(f"not the plant's meters: {sorted(stray)}")
     per_array = plant.pv_per_array or (valuation is not None and _per_array(valuation))
-    if not has_battery and (inputs.soc is not None or inputs.dispatch_as_modelled is not None):
-        raise ValueError("the plant has no battery: read no SOC or work mode")
+    if not has_battery and (
+        inputs.soc is not None
+        or inputs.dispatch_as_modelled is not None
+        or inputs.reserve_soc is not None
+    ):
+        raise ValueError("the plant has no battery: read no SOC, work mode or reserve")
     soc = _soc(reading_at(inputs.soc, now).value, config.soc_tolerance)
+    reserve = _soc(reading_at(inputs.reserve_soc, now).value, config.soc_tolerance)
+    reserve_given = has_battery and inputs.reserve_soc is not None
+    config = _reserved(config, reserve)
+    plant = config.plant
     dispatch = reading_at(inputs.dispatch_as_modelled, now).value
     tau = config.smoothing
     read, meters = _meters_at(config, inputs, now)
@@ -1167,6 +1202,8 @@ def _live_value(
             causes.append(cause)
     if has_battery and dispatch is not True:
         causes.append(Cause.WORK_MODE)  # not the modelled dispatch, or unknown
+    if reserve_given and reserve is None:
+        causes.append(Cause.RESERVE_SOC)  # the battery may hold back anything
     runs = [read[name] for name in (*pv_names, *dc_names)] + [load_read]
     warm = all(run.warm for run in runs)
     # The warm-up since the client began reading, not interrupted: the one warm-up whose
@@ -1250,6 +1287,8 @@ def _live_value(
     floor_held = Cause.BATTERY_RESERVE in valuation.degraded
     if floor_held and _held_now(config, inputs, now, soc) is None:
         model, floor_held = replace(model, plant=config.plant), False
+    elif not floor_held and reserve_given:
+        model = replace(model, plant=config.plant)  # the reserve the plant reports now
     revalued = revalue(
         model,
         index,

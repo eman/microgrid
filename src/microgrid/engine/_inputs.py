@@ -62,6 +62,12 @@ class Inputs:
     #: Whether the plant runs the dispatch its model describes (a work mode the model
     #: covers); not so, or unknown, is the ``work_mode`` cause.
     dispatch_as_modelled: Series[bool] | None = None
+    #: The reserve the plant reports keeping now, 0-1: the SOC it will not discharge
+    #: below (its backup reserve, which it may raise itself, as in winter). Where it is
+    #: above the plant's configured ``reserve_soc``, it is the battery's floor for the
+    #: whole run, so the battery offers only what it holds above it. Optional; given and
+    #: unknown at the moment, it is the ``reserve_soc`` cause (R-7).
+    reserve_soc: Series[float] | None = None
     #: The plant's meters, kW by name (``PlantModel.meters``), each in its configured
     #: sign, as measured: what the live value smooths (:meth:`Engine.live`). A meter
     #: missing is unknown; a name the plant does not meter raises. A valuation reads them

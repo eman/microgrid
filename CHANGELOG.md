@@ -4,6 +4,21 @@ Each user-visible change, under the release it ships in.
 
 ## [Unreleased]
 
+### Added
+
+- The reserve the plant reports keeping, as an input: `Inputs.reserve_soc`, the SOC
+  the plant will not discharge below now (its backup reserve, which a plant may raise
+  itself in winter, when PV cannot fill the battery). Where it is above the plant
+  file's `reserve_soc`, it is the battery's floor for the whole run: the battery offers
+  only what it holds above it, and PV the house does not use still charges it. Given
+  and unknown, the valuation falls back, naming the new cause `reserve_soc` (R-7); not
+  given, nothing changes. The `microgrid` command reads it from `[measured] reserve`
+  in a `sources/1` file (`now`, `fetch`) and from a dataset's `reserve_soc` entry
+  (`value`, `live`, `replay`); the Home Assistant integration from the measured
+  form's new "Battery reserve the plant keeps" entity. All additive: `sources/1`,
+  `dataset/1`, `valuation/2` (a new cause), `engine-api/6` and `pricing/1.4` are
+  unchanged.
+
 ## [0.2.0] - 2026-11-16
 
 ### Fixed

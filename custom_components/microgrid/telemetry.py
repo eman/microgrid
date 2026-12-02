@@ -3,9 +3,10 @@ kept back as far as the engine reads (its smoothing window, and the sample in fo
 then).
 
 A state that is not a number (``unavailable``, ``unknown``) is a sample with no value: a
-gap the engine sees. Powers are converted to kW and the SOC to a fraction from the unit
-each state names (the SOC's configured unit where its entity names none); the plant's
-mode becomes whether the plant runs the dispatch its model describes.
+gap the engine sees. Powers are converted to kW, and the SOC and the reserve to a
+fraction, from the unit each state names (the SOC's configured unit where its entity
+names none); the plant's mode becomes whether the plant runs the dispatch its model
+describes.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ def _power(text: str, unit: str | None) -> float | None:
 
 class Telemetry:
     """The measured entities' series, by what each is: the plant's meters by the
-    plant's names, the house load, the SOC and the dispatch."""
+    plant's names, the house load, the SOC, the dispatch and the reserve."""
 
     def __init__(self, measured: Measured, meters: Mapping[str, str]) -> None:
         self._measured = measured
@@ -75,6 +76,7 @@ class Telemetry:
         }
         self.house: Buffer[float] | None = Buffer(_power) if measured.house else None
         self.soc: Buffer[float] | None = Buffer(self._soc) if measured.soc else None
+        self.reserve: Buffer[float] | None = Buffer(self._soc) if measured.reserve else None
         self.dispatch: Buffer[bool] | None = (
             Buffer(self._mode)
             if measured.dispatch and measured.dispatch_as_modelled is None
@@ -103,6 +105,7 @@ class Telemetry:
             (self._measured.house, self.house),
             (self._measured.soc, self.soc),
             (self._measured.dispatch, self.dispatch),
+            (self._measured.reserve, self.reserve),
         )
         for entity, kept in named:
             if entity is not None and kept is not None:
@@ -117,6 +120,15 @@ class Telemetry:
         for buffers in self.entities().values():
             for buffer in buffers:
                 buffer.prune(now - window)
+
+    def reserve_series(self, now: datetime, until: datetime | None = None) -> Series[float] | None:
+        """The reserve the plant reports: None where none is configured, and a series
+        with nothing known where one is but has not reported (the engine then names it:
+        never the configured reserve in its place)."""
+        if self.reserve is None:
+            return None
+        found = self.reserve.series(now, until)
+        return found if found is not None else Series((), now if until is None else min(until, now))
 
     def dispatch_series(self, now: datetime, until: datetime | None = None) -> Series[bool] | None:
         """Whether the plant runs as modelled: the mode entity's, or the configured

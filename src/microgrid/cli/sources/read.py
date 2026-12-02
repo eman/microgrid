@@ -20,6 +20,7 @@ from microgrid.cli.dataset import (
     LOAD_FORECAST,
     PRICES,
     PV_FORECAST,
+    RESERVE,
     SOC,
     Dataset,
     Entry,
@@ -179,15 +180,20 @@ async def _measured(
     read: dict[str, Any],
     problems: dict[str, str],
 ) -> None:
-    if measured.soc is not None:
+    for key, named in (("soc", measured.soc), ("reserve", measured.reserve)):
+        if named is None:
+            continue
         try:
-            state = await client.get_state(measured.soc)
+            state = await client.get_state(named)
             unit = state.get("attributes", {}).get("unit_of_measurement", measured.soc_unit)
             value = convert(float(state["state"]), unit or None, "fraction")
             changed = datetime.fromisoformat(str(state["last_changed"])).astimezone(UTC)
-            read["soc"] = Series((Sample(min(changed, now), value),), known_until=now)
+            read[key] = Series((Sample(min(changed, now), value),), known_until=now)
         except (SourceError, KeyError, ValueError, UnitError) as err:
-            problems["soc"] = f"{measured.soc}: {err}"
+            problems[key] = f"{named}: {err}"
+            if key == "reserve":
+                # Named, and unknown: the battery may hold back anything (R-7).
+                read[key] = Series((Sample(now, None),), known_until=now)
     if measured.dispatch_as_modelled is not None:
         read["dispatch"] = Series((Sample(now, measured.dispatch_as_modelled),), known_until=now)
     elif measured.dispatch is not None:
@@ -324,7 +330,9 @@ async def read_now(
             else:
                 await _measured(client, sources.measured, now, measured, problems)
                 meters = await _meters(client, sources.measured, plant, engine, now, problems)
-                used.update({k: "home_assistant" for k in ("soc", "dispatch") if k in measured})
+                used.update(
+                    {k: "home_assistant" for k in ("soc", "dispatch", "reserve") if k in measured}
+                )
             lots, why = await _lots(client, sources, plant, engine, now, lots_run_in, limits)
             if lots is not None:
                 used["battery_lots"] = f"the ledger over {lots_run_in} of home_assistant history"
@@ -344,6 +352,7 @@ async def read_now(
         dc_load=_issue(dc, now) if dc is not None else None,
         soc=measured.get("soc") if plant.storage is not None else None,
         dispatch_as_modelled=measured.get("dispatch") if plant.storage is not None else None,
+        reserve_soc=measured.get("reserve") if plant.storage is not None else None,
         meters=meters,
         lots=lots,
     )
@@ -359,4 +368,6 @@ async def read_now(
         entries[SOC] = Entry("number", measured["soc"])
     if "dispatch" in measured:
         entries[BATTERY_FIRST] = Entry("bool", measured["dispatch"])
+    if "reserve" in measured:
+        entries[RESERVE] = Entry("number", measured["reserve"])
     return Read(inputs, used, problems, entries)

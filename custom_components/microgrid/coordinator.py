@@ -435,6 +435,11 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 if has_battery and telemetry is not None
                 else None
             ),
+            reserve_soc=(
+                telemetry.reserve_series(now, self.vouched_until(now))
+                if has_battery and telemetry is not None
+                else None
+            ),
             lots=lots,
         )
 
@@ -508,6 +513,7 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 else None
             ),
             dispatch_as_modelled=telemetry.dispatch_series(now, until) if has_battery else None,
+            reserve_soc=telemetry.reserve_series(now, until) if has_battery else None,
             meters=meters,
             measured_load=(
                 telemetry.house.series(now, until) if telemetry.house is not None else None

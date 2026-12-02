@@ -1,0 +1,231 @@
+"""The reserve the plant reports keeping (``Inputs.reserve_soc``).
+
+A plant may keep a reserve above its configured one, and change it itself: in winter,
+when PV cannot fill the battery, it holds a backup reserve for a grid outage, and only
+what lies above it is cycled. Where the plant reports that reserve, it is the battery's
+floor for the whole run, so the battery offers only what it holds above it; PV it does
+not use at once still charges the battery. Given and unknown, it is the ``reserve_soc``
+cause (R-7).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime
+
+import pytest
+
+from microgrid.engine import (
+    Cause,
+    Engine,
+    EngineConfig,
+    Inputs,
+    Served,
+    Valuation,
+    ValuationKind,
+)
+from microgrid.engine import series as ts
+from microgrid.plant import Plant
+from microgrid.plant.examples import example_plant
+from test_battery_reserve import BERLIN, HOUR, MIN, NOW, _battery_kw, _config, _inputs, _meters
+
+#: The example plant's configured reserve is 0.1, its capacity 12 kWh; it reports
+#: keeping 0.4 back, and holds 0.45.
+REPORTED = 0.4
+SOC = 0.45
+
+
+def _reserve(value: float | None, at: datetime = NOW) -> ts.Series[float]:
+    return ts.Series.of([(at - 6 * HOUR, value)], known_until=at)
+
+
+def _with(reserve: ts.Series[float] | None, soc: float = SOC) -> Inputs:
+    return replace(_inputs(soc=soc), reserve_soc=reserve)
+
+
+def _lowest_soc(engine: Engine, inputs: Inputs) -> float:
+    """The lowest SOC the run projects in any scenario."""
+    valuation = engine.value(inputs, at=NOW)
+    assert valuation.model is not None
+    return min(
+        flow.soc_end
+        for trace in valuation.model.flows
+        for flow in trace
+        if flow.soc_end is not None
+    )
+
+
+def test_the_battery_offers_only_what_it_holds_above_the_reported_reserve() -> None:
+    """At 45 % against a reported 40 %, the battery has 0.6 kWh to give, not the 4.2 kWh
+    above the configured 10 %: the run is the one on a plant keeping 40 %, it never
+    projects the battery below 40 %, fewer slots are the battery's, and nothing is
+    degraded."""
+    config = _config()
+    engine = Engine(config)
+    blind = engine.value(_with(None), at=NOW)
+    reported = engine.value(_with(_reserve(REPORTED)), at=NOW)
+    assert reported.kind is ValuationKind.STORED_VALUE_V1
+    assert reported.degraded == ()
+    assert reported.inputs[Cause.RESERVE_SOC].usable
+    assert reported.inputs[Cause.RESERVE_SOC].as_of == NOW - 6 * HOUR
+    assert Cause.RESERVE_SOC not in blind.inputs
+
+    held = Engine(replace(config, plant=config.plant.with_reserve(REPORTED)))
+    expected = held.value(_with(None), at=NOW)
+    assert [s.marginal_cost for s in reported.slots] == [s.marginal_cost for s in expected.slots]
+    assert [s.supply for s in reported.slots] == [s.supply for s in expected.slots]
+
+    assert _lowest_soc(engine, _with(_reserve(REPORTED))) == pytest.approx(REPORTED)
+    assert _lowest_soc(engine, _with(None)) < REPORTED - 0.1
+
+    def battery_slots(valuation: Valuation) -> int:
+        return sum(s.regime == "battery" for s in valuation.slots)
+
+    assert battery_slots(reported) < battery_slots(blind)
+
+
+@pytest.mark.parametrize("reserve", [0.0, 0.05, 0.1])
+def test_a_reported_reserve_at_or_below_the_configured_one_changes_nothing(
+    reserve: float,
+) -> None:
+    engine = Engine(_config())
+    blind = engine.value(_with(None), at=NOW)
+    reported = engine.value(_with(_reserve(reserve)), at=NOW)
+    assert reported.degraded == ()
+    assert [s.marginal_cost for s in reported.slots] == [s.marginal_cost for s in blind.slots]
+    assert [s.supply for s in reported.slots] == [s.supply for s in blind.slots]
+
+
+def test_a_reserve_given_in_percent_by_mistake_is_unknown() -> None:
+    """A reserve beyond 0-1 (40 passed for 0.4) is unknown, as an SOC would be."""
+    valuation = Engine(_config()).value(_with(_reserve(40.0)), at=NOW)
+    assert valuation.kind is ValuationKind.FALLBACK_IMPORT
+    assert Cause.RESERVE_SOC in valuation.degraded
+
+
+@pytest.mark.parametrize(
+    "reserve",
+    [
+        _reserve(None),  # the entity unavailable
+        ts.Series.of([(NOW - 6 * HOUR, REPORTED)], known_until=NOW - HOUR),  # gone quiet
+        ts.Series.of([], known_until=NOW),  # nothing read yet
+    ],
+)
+def test_a_reserve_given_and_unknown_falls_back(reserve: ts.Series[float]) -> None:
+    """Given, the reserve is an input like the SOC: unknown, the battery may hold back
+    anything, so the valuation is the import price (R-7)."""
+    valuation = Engine(_config()).value(_with(reserve), at=NOW)
+    assert valuation.kind is ValuationKind.FALLBACK_IMPORT
+    assert valuation.degraded == (Cause.RESERVE_SOC,)
+    assert not valuation.inputs[Cause.RESERVE_SOC].usable
+
+
+@pytest.mark.parametrize("reserve", [0.95, 1.0])
+def test_a_reserve_at_saturation_keeps_everything(reserve: float) -> None:
+    """A reserve at or above saturation keeps all the battery holds: it offers
+    nothing."""
+    valuation = Engine(_config()).value(_with(_reserve(reserve), soc=0.95), at=NOW)
+    assert valuation.kind is ValuationKind.STORED_VALUE_V1
+    for slot in valuation.slots:
+        assert _battery_kw(slot.supply) == pytest.approx(0.0, abs=1e-6)
+        assert slot.regime == "import"
+
+
+def test_surplus_pv_still_charges_the_battery_above_the_reserve() -> None:
+    """At the reported reserve on a bright day, PV the house does not use charges the
+    battery, which then serves the house down to the reserve again: the room above
+    the reserve is the plant's to cycle."""
+    bright = ts.Quantiles({0.1: 2.5, 0.5: 3.0, 0.9: 3.5})
+    midday = NOW.replace(hour=11)  # 12:03 CET
+    inputs = replace(
+        _inputs(soc=REPORTED, at=midday),
+        pv=ts.Series.of(
+            [
+                (
+                    midday - HOUR,
+                    ts.Forecast(
+                        tuple(
+                            ts.Interval(
+                                midday.replace(minute=0, second=0) - HOUR + i * 30 * MIN,
+                                midday.replace(minute=0, second=0) - HOUR + (i + 1) * 30 * MIN,
+                                bright,
+                            )
+                            for i in range(4)
+                        ),
+                        midday - HOUR,
+                        "test",
+                    ),
+                )
+            ],
+            known_until=midday + HOUR,
+        ),
+        reserve_soc=_reserve(REPORTED, midday),
+    )
+    valuation = Engine(_config()).value(inputs, at=midday)
+    assert valuation.kind is ValuationKind.STORED_VALUE_V1
+    assert valuation.model is not None
+    first = valuation.model.flows[0][0]
+    assert first.pv_to_battery > 1.0
+    assert first.soc_end is not None and first.soc_end > REPORTED
+    assert valuation.slots[0].regime not in ("export", "curtail")
+
+
+def test_a_plant_without_a_battery_takes_no_reserve() -> None:
+    config = EngineConfig(plant=Plant(example_plant("pv_only", BERLIN)), horizon=6 * HOUR)
+    inputs = replace(
+        _inputs(), soc=None, dispatch_as_modelled=None, lots=None, reserve_soc=_reserve(0.4)
+    )
+    with pytest.raises(ValueError, match="reserve"):
+        Engine(config).value(inputs, at=NOW)
+
+
+def test_the_live_value_falls_back_when_the_reserve_goes_unknown() -> None:
+    engine = Engine(_config())
+    valuation = engine.value(_with(_reserve(REPORTED)), at=NOW)
+    later = NOW + 10 * MIN
+    meters = _meters(battery_kw=-0.6, grid_kw=0.0, at=later)
+    live_inputs = Inputs(
+        prices=None,
+        soc=ts.Series.of([(later - 2 * MIN, SOC)], known_until=later),
+        dispatch_as_modelled=ts.Series.of([(later - 3 * HOUR, True)], known_until=later),
+        meters=meters,
+        measured_load=ts.Series.of([(later - 30 * MIN, 0.6)], known_until=later),
+        reserve_soc=ts.Series.of(
+            [(NOW - 6 * HOUR, REPORTED), (later - MIN, None)], known_until=later
+        ),
+    )
+    live = engine.live(live_inputs, at=later, valuation=valuation, valid_until=NOW + HOUR)
+    assert live.kind is ValuationKind.FALLBACK_IMPORT
+    assert Cause.RESERVE_SOC in live.degraded
+    assert live.marginal_cost == live.p_import
+
+    known = replace(live_inputs, reserve_soc=_reserve(REPORTED, later))
+    value = engine.live(known, at=later, valuation=valuation, valid_until=NOW + HOUR)
+    assert value.kind is ValuationKind.STORED_VALUE_V1
+    assert value.degraded == ()
+
+
+def test_the_live_value_follows_the_reserve_the_plant_reports_now() -> None:
+    """The plant drops its reserve after the issue: the live value runs on the plant
+    keeping the reserve it reports now, so the battery serves the house again."""
+    engine = Engine(_config())
+    # Issued with the battery at the reported reserve: nothing above it to give.
+    valuation = engine.value(_with(_reserve(REPORTED), soc=REPORTED), at=NOW)
+    assert valuation.slots[0].regime == "import"
+    later = NOW + 10 * MIN
+
+    def live_at(reserve: float) -> Served:
+        inputs = Inputs(
+            prices=None,
+            soc=ts.Series.of([(later - 2 * MIN, REPORTED)], known_until=later),
+            dispatch_as_modelled=ts.Series.of([(later - 3 * HOUR, True)], known_until=later),
+            meters=_meters(battery_kw=-0.6, grid_kw=0.0, at=later),
+            measured_load=ts.Series.of([(later - 30 * MIN, 0.6)], known_until=later),
+            reserve_soc=_reserve(reserve, later),
+        )
+        value = engine.live(inputs, at=later, valuation=valuation, valid_until=NOW + HOUR)
+        assert value.kind is ValuationKind.STORED_VALUE_V1
+        return Served.BATTERY if value.regime == "battery" else Served.GRID
+
+    assert live_at(REPORTED) is Served.GRID
+    assert live_at(0.1) is Served.BATTERY

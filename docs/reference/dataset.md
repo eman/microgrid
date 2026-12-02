@@ -145,6 +145,7 @@ which command needs which.
 | `dc_load_forecast` | `number` | yes | optional: the DC-bus loads' forecast |
 | `soc` | `number` | no | the battery's SOC |
 | `battery_first` | `bool` | no | whether the plant runs the dispatch its model describes (the engine's `dispatch_as_modelled`); without it a plant with a battery falls back, naming `work_mode`. A plant that always does records one `true` sample |
+| `reserve_soc` | `number` | no | optional: the [reserve](../concepts/inputs.md#reserve) the plant reported keeping, in an SOC's unit |
 | each of the plant's meters, by its `plant/2` name (default `pv`, `grid`, `battery`, `dc_load`) | `number` | no | the meters |
 | `house` | `number` | no | optional: the AC loads' metered draw |
 | `heartbeat` | `number` (any values) | no | optional: any series whose samples prove the readings were flowing; without one, each series is trusted up to its `known_until` |

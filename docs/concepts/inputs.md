@@ -16,6 +16,7 @@ Each input has one meaning, defined here, and a name on each surface: the entry 
 | [DC-bus load forecast](#load-forecast) | `dc_load_forecast` | `Inputs.dc_load` | `load_forecast` |
 | [SOC](#soc) | `soc` | `Inputs.soc`, `LiveReading.soc` | `battery_soc` |
 | [dispatch as modelled](#dispatch-as-modelled) | `battery_first` | `Inputs.dispatch_as_modelled`, `LiveReading.dispatch_as_modelled` | `work_mode` |
+| [reserve](#reserve) (optional) | `reserve_soc` | `Inputs.reserve_soc` | `reserve_soc` |
 | [meters](#meters) | each by the plant's meter name | `Inputs.meters`, `LiveReading.meters` | `pv_power`; a DC-bus load's meter: `load_power` |
 | [house load](#house-load) | `house` | `Inputs.measured_load`, `LiveReading.load_kw` | `load_power` |
 | [heartbeat](#heartbeat) (optional) | `heartbeat` | none: sets `known_until`, or a client's `external` cause | the client's own |
@@ -87,6 +88,27 @@ it does not: an outside controller drives the battery, or the inverter is in a m
 model does not describe, such as forced charging or backup only. False or unknown makes a
 valuation fall back, because the model would be predicting a plant that is not running.
 If the inverter only ever runs one matching mode, a constant `true` series is right.
+
+## Reserve
+
+**The SOC the plant will not discharge below now**, as the plant reports it: its backup
+reserve, a fraction 0-1 read as the [SOC](#soc) is. The plant file's `reserve_soc` is a
+fixed floor; a plant may keep a higher one, and change it itself. In winter, when PV
+cannot fill the battery, a plant may hold a backup reserve for a grid outage and cycle
+only what lies above it: PV the house does not use at once still charges the battery,
+and the battery serves the house only down to the reserve.
+
+Where the reported reserve is above the configured one, it is the battery's floor for
+the whole run: the battery offers only what it holds above it, and a kWh it cannot give
+is the grid's. At or below the configured reserve it changes nothing. At or above
+saturation the battery keeps all it holds. A live value runs on the reserve reported at
+its own moment.
+
+The input is optional: without it, the configured reserve stands, and a hold the
+plant's [meters](#meters) show is still found (`battery_reserve`). Given, it is an input
+like the SOC: unknown at the moment (the entity unavailable, nothing reported yet, the
+series not vouched for) the battery may be holding back anything, so the valuation falls
+back, naming `reserve_soc`.
 
 ## The battery's lots
 

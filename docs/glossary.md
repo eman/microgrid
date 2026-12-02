@@ -103,8 +103,10 @@ import. See [Outputs](concepts/outputs.md#regime).
 
 ## Reserve
 
-The SOC the plant keeps back (a backup reserve), `reserve_soc`. To the price rule, a
-battery at its reserve is empty.
+The SOC the plant keeps back (a backup reserve): the plant file's `reserve_soc`, or a
+higher one the plant reports keeping now ([the reserve
+input](concepts/inputs.md#reserve)). To the price rule, a battery at its reserve is
+empty.
 
 ## Pool
 
