@@ -330,8 +330,9 @@ async def read_now(
             else:
                 await _measured(client, sources.measured, now, measured, problems)
                 meters = await _meters(client, sources.measured, plant, engine, now, problems)
+                read_now = ("soc", "dispatch", "reserve")
                 used.update(
-                    {k: "home_assistant" for k in ("soc", "dispatch", "reserve") if k in measured}
+                    {k: "home_assistant" for k in read_now if k in measured and k not in problems}
                 )
             lots, why = await _lots(client, sources, plant, engine, now, lots_run_in, limits)
             if lots is not None:

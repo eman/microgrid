@@ -20,13 +20,15 @@ from microgrid.engine import (
     Engine,
     EngineConfig,
     Inputs,
+    LiveReading,
+    Pricing,
     Served,
     Valuation,
     ValuationKind,
 )
 from microgrid.engine import series as ts
-from microgrid.plant import Plant
-from microgrid.plant.examples import example_plant
+from microgrid.plant import Plant, PlantConfig
+from microgrid.plant.examples import example_mapping, example_plant
 from test_battery_reserve import BERLIN, HOUR, MIN, NOW, _battery_kw, _config, _inputs, _meters
 
 #: The example plant's configured reserve is 0.1, its capacity 12 kWh; it reports
@@ -229,3 +231,77 @@ def test_the_live_value_follows_the_reserve_the_plant_reports_now() -> None:
 
     assert live_at(REPORTED) is Served.GRID
     assert live_at(0.1) is Served.BATTERY
+
+
+def _tapering_config() -> EngineConfig:
+    """The example plant counting full at 95 %: its measured SOC goes above that."""
+    mapping = example_mapping("ac_coupled_hybrid", BERLIN)
+    battery = mapping["battery"]
+    assert isinstance(battery, dict)
+    battery["saturation_soc"] = 0.95
+    plant = Plant(PlantConfig.from_mapping(mapping, tz=BERLIN))
+    return EngineConfig(plant=plant, pricing=Pricing(scenarios=3), horizon=6 * HOUR)
+
+
+@pytest.mark.parametrize("soc", [0.95, 0.97, 1.0])
+@pytest.mark.parametrize("reserve", [0.96, 1.0])
+def test_a_reserve_above_saturation_offers_nothing_above_saturation(
+    soc: float, reserve: float
+) -> None:
+    """A reserve the model cannot take as it stands (above saturation) leaves the
+    battery nothing to give, however far the SOC lies above saturation."""
+    valuation = Engine(_tapering_config()).value(
+        replace(_inputs(soc=soc), reserve_soc=_reserve(reserve)), at=NOW
+    )
+    assert valuation.kind is ValuationKind.STORED_VALUE_V1
+    for slot in valuation.slots:
+        assert _battery_kw(slot.supply) == pytest.approx(0.0, abs=1e-6)
+        assert slot.regime == "import"
+        assert slot.marginal_cost == pytest.approx(slot.p_import)
+
+
+def _reading(at: datetime, soc: float, reserve: float | None = None) -> LiveReading:
+    """The battery serving the house's 0.6 kW."""
+    return LiveReading(
+        at=at,
+        load_kw=0.6,
+        soc=soc,
+        dispatch_as_modelled=True,
+        meters={"pv": 0.2, "grid": 0.0, "battery": -0.6},
+        reserve_soc=reserve,
+    )
+
+
+def test_a_released_hold_returns_to_the_reported_reserve_not_the_configured_one() -> None:
+    """The valuation ran on a hold at 60 % the meters showed, over a reported 40 %.
+    Once the meters show the battery serving again, a live value not given the reserve
+    returns to the plant keeping 40 %, not the plant file's 10 %: at 38 % it imports."""
+    engine = Engine(_config())
+    held = _inputs(_meters(battery_kw=0.0, grid_kw=0.6), soc=0.6)
+    valuation = engine.value(replace(held, reserve_soc=_reserve(REPORTED)), at=NOW)
+    assert Cause.BATTERY_RESERVE in valuation.degraded
+    session = engine.live_session()
+    for k in range(11):
+        value = session.update(_reading(NOW + k * MIN, 0.38), valuation, NOW + HOUR)
+    assert value.kind is ValuationKind.STORED_VALUE_V1
+    assert value.regime == "import"
+    assert value.marginal_cost == value.p_import
+
+
+def test_a_session_reads_the_reserve_it_is_opened_for() -> None:
+    engine = Engine(_config())
+    valuation = engine.value(_with(_reserve(REPORTED), soc=REPORTED), at=NOW)
+    session = engine.live_session(reserve=True)
+    for k in range(11):
+        value = session.update(_reading(NOW + k * MIN, 0.38, 0.1), valuation, NOW + HOUR)
+    # The plant dropped its reserve to the configured 10 %: the battery serves again.
+    assert value.kind is ValuationKind.STORED_VALUE_V1
+    assert value.regime == "battery"
+    unknown = session.update(_reading(NOW + 11 * MIN, 0.38, None), valuation, NOW + HOUR)
+    assert unknown.kind is ValuationKind.FALLBACK_IMPORT
+    assert Cause.RESERVE_SOC in unknown.degraded
+    # A session not opened for it reads none: never the cause.
+    plain = engine.live_session()
+    for k in range(11):
+        value = plain.update(_reading(NOW + k * MIN, 0.38, None), valuation, NOW + HOUR)
+    assert Cause.RESERVE_SOC not in value.degraded

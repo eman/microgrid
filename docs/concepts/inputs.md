@@ -16,7 +16,7 @@ Each input has one meaning, defined here, and a name on each surface: the entry 
 | [DC-bus load forecast](#load-forecast) | `dc_load_forecast` | `Inputs.dc_load` | `load_forecast` |
 | [SOC](#soc) | `soc` | `Inputs.soc`, `LiveReading.soc` | `battery_soc` |
 | [dispatch as modelled](#dispatch-as-modelled) | `battery_first` | `Inputs.dispatch_as_modelled`, `LiveReading.dispatch_as_modelled` | `work_mode` |
-| [reserve](#reserve) (optional) | `reserve_soc` | `Inputs.reserve_soc` | `reserve_soc` |
+| [reserve](#reserve) (optional) | `reserve_soc` | `Inputs.reserve_soc`, `LiveReading.reserve_soc` | `reserve_soc` |
 | [meters](#meters) | each by the plant's meter name | `Inputs.meters`, `LiveReading.meters` | `pv_power`; a DC-bus load's meter: `load_power` |
 | [house load](#house-load) | `house` | `Inputs.measured_load`, `LiveReading.load_kw` | `load_power` |
 | [heartbeat](#heartbeat) (optional) | `heartbeat` | none: sets `known_until`, or a client's `external` cause | the client's own |
@@ -101,8 +101,10 @@ and the battery serves the house only down to the reserve.
 Where the reported reserve is above the configured one, it is the battery's floor for
 the whole run: the battery offers only what it holds above it, and a kWh it cannot give
 is the grid's. At or below the configured reserve it changes nothing. At or above
-saturation the battery keeps all it holds. A live value runs on the reserve reported at
-its own moment.
+saturation the battery keeps all it holds, and offers nothing. A live value given the
+reserve (`Inputs.reserve_soc`, or a session opened with `live_session(reserve=True)`
+and `LiveReading.reserve_soc`) runs on the reserve reported at its own moment; one not
+given it runs on its valuation's.
 
 The input is optional: without it, the configured reserve stands, and a hold the
 plant's [meters](#meters) show is still found (`battery_reserve`). Given, it is an input
@@ -134,7 +136,7 @@ The plant's own power readings, in kW, each named and signed as `plant/2` declar
 ([meters](../reference/plant.md#meters)): by default `pv`, `grid` (positive importing),
 `battery` (positive charging, at its DC side) and, with a DC-bus load, `dc_load`. The live
 value reads them for PV now and to tell whether the house is importing; a valuation reads
-them at its moment for whether the plant holds its battery above its configured reserve
+them at its moment for whether the plant holds its battery above its reserve
 (`battery_reserve`); the scoring commands read what the plant did.
 
 ## House load

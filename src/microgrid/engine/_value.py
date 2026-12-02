@@ -334,6 +334,9 @@ class Model:
     #: the rule that values them (:attr:`Pricing.battery_value`).
     lots: Lots | None = None
     battery_value: BatteryValueRule = "stored_cost"
+    #: Where the run took a hold the meters showed as the battery's floor, the plant it
+    #: would have run on without it (the reserve the plant reported, if any).
+    released: PlantModel | None = None
 
 
 def quantile_traces(

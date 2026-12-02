@@ -401,6 +401,7 @@ dispatch_as_modelled = true
     if value is None:
         assert reserve.samples[-1].value is None
         assert entity in read.problems["reserve"]
+        assert "reserve" not in read.sources  # a problem, not a source read
         valuation = setup.engine.value(read.inputs, at=NOW)
         assert "reserve_soc" in valuation.degraded
         return
