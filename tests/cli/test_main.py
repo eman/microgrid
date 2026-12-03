@@ -499,3 +499,35 @@ def test_a_reserve_known_for_less_than_the_meters_is_unknown_past_it(
     assert main(["check-plant", "--data", str(tmp_path), *span]) == 0
     days = [line for line in capsys.readouterr().out.splitlines() if line.startswith("2026-10-2")]
     assert [("telemetry gap" in line) for line in days] == [False, True, True]
+
+
+def test_a_reserve_reported_later_changes_nothing_before_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The example's grid-charge window (01:00-05:00, late) looks ahead: a reserve raised
+    by a hair at 03:00 leaves the model's top-up before it as it was, the window still
+    seeing the PV and room after the change."""
+    from microgrid.cli.dataset import Entry, write_dataset
+
+    whole = read_dataset(EXAMPLE)
+    soc = whole.series("soc")
+    assert soc is not None
+    change = datetime(2026, 10, 22, 1, tzinfo=UTC)  # 03:00 in Berlin
+    out = {}
+    for name, samples in {
+        "flat": [(soc.samples[0].at, 10.0)],
+        "raised": [(soc.samples[0].at, 10.0), (change, 10.01)],
+    }.items():
+        data = tmp_path / name
+        data.mkdir()
+        kept = Series.of(samples, known_until=soc.known_until, unit="%")
+        write_dataset(data, {**whole.entries, "reserve_soc": Entry("number", kept)})
+        for file in ("plant.toml", "engine.toml"):
+            (data / file).write_bytes((EXAMPLE / file).read_bytes())
+        span = ["--from", "2026-10-22", "--to", "2026-10-22"]
+        assert main(["check-plant", "--data", str(data), *span]) == 0
+        (day,) = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("2026-10-22")]
+        out[name] = day.split()
+    # The day's import, export, SOC error and top-up start (model|meters) as without
+    # the change (the model topped up two hours early, before the change, at 10 pp).
+    assert out["raised"][1:11] == out["flat"][1:11]

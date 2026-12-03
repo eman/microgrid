@@ -461,7 +461,11 @@ def project_against_meters(
         begin = 0
         for k in range(1, len(order) + 1):
             if k == len(order) or floor_of(order[k]) != floor_of(order[begin]):
-                flows += segment(order[begin:k], soc, flows[-1] if flows else None)
+                # Over the rest of the run, as one projection on this floor sees it (a
+                # grid-charge window looks ahead), kept to the change: a reserve
+                # reported later changes nothing before it.
+                ahead = segment(order[begin:], soc, flows[-1] if flows else None)
+                flows += ahead[: k - begin]
                 soc = soc_of(flows[-1])
                 begin = k
         return tuple(flows)
