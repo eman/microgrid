@@ -368,8 +368,9 @@ def project_against_meters(
     routing, the events and full and empty are read by (``EngineConfig.observed``).
     ``keeping``: ``project`` on the plant keeping a reserve (0-1) at or above its
     configured one, going on from a slot of its own (None: from the metered start),
-    where an export window it stopped stays stopped
-    (``SlotDispatch.export_stopped_until``); needed for a recording whose reported
+    whose hold rules' sessions carry (``SlotDispatch.hold_sessions``) and where an
+    export window it stopped stays stopped (``SlotDispatch.export_stopped_until``);
+    needed for a recording whose reported
     reserve is above it (module docstring). ``soc_tolerance``: how far outside 0-1 a
     reported reserve is still read (``EngineConfig.soc_tolerance``); beyond, unknown."""
     rec = recording

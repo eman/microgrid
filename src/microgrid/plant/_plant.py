@@ -158,8 +158,9 @@ class Plant:
     def reads_ahead_to(self, start: datetime) -> datetime:
         """How far a projection's dispatch in the slot from ``start`` reads ahead: in a
         grid-charge window, to its cover period's end (``cover_until``) or the window's
-        end, as it weighs PV and room still to come; else ``start`` itself. Projected
-        that far, a slot's flows are what a longer projection gives them."""
+        end, as it weighs PV and room still to come; else ``start`` itself. Projected to
+        the latest reach of its slots, a run's slots have the flows a longer projection
+        gives them."""
         require_utc(start)
         paths = self._paths
         found = _in_window(paths, start) if paths is not None else None
