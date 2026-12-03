@@ -27,6 +27,7 @@ from microgrid.engine import (
     ValuationKind,
 )
 from microgrid.engine import series as ts
+from microgrid.engine.extend import SlotFlow
 from microgrid.plant import Plant, PlantConfig
 from microgrid.plant.examples import example_mapping, example_plant
 from test_battery_reserve import BERLIN, HOUR, MIN, NOW, _battery_kw, _config, _inputs, _meters
@@ -347,6 +348,46 @@ def test_a_grid_charge_window_below_the_reported_reserve_still_charges() -> None
     assert all(f.battery_out == pytest.approx(0.0, abs=1e-9) for f in trace)
 
 
+def _going_on_matches(
+    plant: Plant,
+    starts: list[datetime],
+    pv: list[float],
+    load: list[float],
+    soc: float,
+    dc: list[float] | None = None,
+) -> None:
+    """Split anywhere, a projection going on from its own slot (``after``) is the
+    continuous one."""
+    from datetime import timedelta
+
+    slot = timedelta(minutes=10)
+    n = len(starts)
+
+    def project(i: int, j: int, start_soc: float, after: SlotFlow | None) -> tuple[SlotFlow, ...]:
+        return plant.project(
+            starts[i:j],
+            [slot] * (j - i),
+            pv[i:j],
+            load[i:j],
+            start_soc,
+            dc_load_kw=None if dc is None else dc[i:j],
+            # As the ground truth passes it: one flag for every rule, which the
+            # carried sessions take the place of.
+            held_at_start=None if after is None or dc is None else after.dispatch.hold_session,
+            after=after,
+        )
+
+    whole = project(0, n, soc, None)
+    for k in range(1, n):
+        head = whole[:k]
+        tail = project(k, n, head[-1].soc_end or 0.0, head[-1])
+        for one, other in zip(whole[k:], tail, strict=True):
+            for name in ("battery_export", "battery_to_load", "grid_to_load", "soc_end"):
+                assert getattr(other, name) == pytest.approx(getattr(one, name), abs=1e-9)
+            assert other.dispatch.hold_sessions == one.dispatch.hold_sessions
+            assert other.dispatch.export_stopped_until == one.dispatch.export_stopped_until
+
+
 def test_a_projection_going_on_from_a_stopped_export_window_stays_stopped() -> None:
     """A projection that goes on from a slot of its own (the ground truth past a reserve
     change) keeps the export window it stopped: the battery does not export again in
@@ -368,17 +409,62 @@ def test_a_projection_going_on_from_a_stopped_export_window_stays_stopped() -> N
         )
     )
     slot = timedelta(minutes=10)
-    start = datetime(2026, 12, 2, 18, tzinfo=tz).astimezone(UTC)
-    starts = [start + k * slot for k in range(3)]
-    flows = plant.project(starts, [slot] * 3, [0.0] * 3, [0.0] * 3, 0.25)
+    start = datetime(2026, 12, 2, 17, 30, tzinfo=tz).astimezone(UTC)
+    starts = [start + k * slot for k in range(12)]
+    pv = [0.0] * 6 + [3.0] * 6  # PV after the stop: it does not export again
+    _going_on_matches(plant, starts, pv, [0.5] * 12, 0.3)
+    flows = plant.project(starts, [slot] * 12, pv, [0.5] * 12, 0.3)
     end = datetime(2026, 12, 2, 19, tzinfo=tz).astimezone(UTC)
-    assert flows[0].dispatch.run_end is not None  # it reaches its floor in the first slot
-    assert all(flow.dispatch.export_stopped_until == end for flow in flows)
-    # Going on at 18:10 from a higher SOC (a lower floor since): still stopped.
-    later = starts[1:]
-    fresh = plant.project(later, [slot] * 2, [0.0] * 2, [0.0] * 2, 0.5)
-    assert fresh[0].battery_export > 0  # a projection of its own exports again
-    going_on = plant.project(later, [slot] * 2, [0.0] * 2, [0.0] * 2, 0.5, export_stopped_until=end)
-    assert all(flow.battery_export == 0 for flow in going_on)
-    after = plant.project([end], [slot], [0.0], [0.0], 0.5, export_stopped_until=end)
-    assert after[0].dispatch.export_stopped_until is None  # past the window's end
+    assert any(flow.dispatch.export_stopped_until == end for flow in flows)
+    # Without ``after``, from a higher SOC in the window, a projection of its own
+    # exports again.
+    fresh = plant.project(starts[8:], [slot] * 4, [0.0] * 4, [0.0] * 4, 0.5)
+    assert fresh[0].battery_export > 0
+
+
+def test_a_projection_going_on_carries_each_hold_rules_session() -> None:
+    """Two hold rules, one holding (its session began below 50 %), one not (below 20
+    %): going on mid-session carries each, so where the first's ends the battery serves
+    again, as one projection has it; one flag for both would keep holding."""
+    from datetime import timedelta
+
+    from engine_fixtures import EXAMPLE_PLANT, config_of
+    from microgrid.plant import HoldRule, Load
+
+    config = config_of(EXAMPLE_PLANT, connection="dc_bus")
+    part, hybrid = config.battery, config.hybrid
+    assert part is not None and hybrid is not None
+    plant = Plant(
+        replace(
+            config,
+            loads=(*config.loads, Load("dc_load", "dc_bus")),
+            battery=replace(part, dc_charge_kw=6.3, dc_discharge_kw=6.3),
+            hybrid=replace(hybrid, ac_rating_kw=14.4),
+            dispatch=replace(config.dispatch, hold_rules=(HoldRule(5.0, 0.5), HoldRule(1.0, 0.2))),
+        )
+    )
+    slot = timedelta(minutes=10)
+    starts = [datetime(2026, 12, 2, 20, tzinfo=UTC) + k * slot for k in range(8)]
+    dc = [6.0] * 4 + [3.0] * 4
+    _going_on_matches(plant, starts, [0.0] * 8, [1.0] * 8, 0.4, dc)
+    flows = plant.project(starts, [slot] * 8, [0.0] * 8, [1.0] * 8, 0.4, dc_load_kw=dc)
+    assert flows[0].dispatch.hold_sessions == (True, False)
+    assert flows[5].dispatch.hold_sessions == (None, False) and not flows[5].dispatch.held
+
+
+def test_how_far_the_dispatch_reads_ahead() -> None:
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    from microgrid.plant import GridCharge
+
+    tz = ZoneInfo("Europe/Berlin")
+    plant = Plant(example_plant("battery_only", tz))
+    window = GridCharge(start=time(0), end=time(5), target_soc=0.9, cover_until=time(21))
+    plant = Plant(
+        replace(plant.config, dispatch=replace(plant.config.dispatch, grid_charge=(window,)))
+    )
+    at = datetime(2026, 12, 2, 2, tzinfo=tz).astimezone(UTC)
+    assert plant.reads_ahead_to(at) == datetime(2026, 12, 2, 21, tzinfo=tz).astimezone(UTC)
+    outside = datetime(2026, 12, 2, 12, tzinfo=tz).astimezone(UTC)
+    assert plant.reads_ahead_to(outside) == outside

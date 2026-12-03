@@ -212,9 +212,13 @@ class SlotDispatch:
     hold_session: bool | None = None
     #: Where a battery-export window has stopped (its battery at its floor), when the
     #: window ends: the battery exports no more in it until then. None elsewhere, and
-    #: for metered flows. A projection that goes on from this slot takes it as
-    #: ``export_stopped_until`` (``Plant.project``).
+    #: for metered flows. A projection that goes on from this slot keeps it
+    #: (``Plant.project``'s ``after``).
     export_stopped_until: datetime | None = None
+    #: Each hold rule's session (``hold_session`` per rule, in the plant's order) where
+    #: any is under way; None elsewhere, and for metered flows. A projection that goes
+    #: on from this slot carries them (``Plant.project``'s ``after``).
+    hold_sessions: tuple[bool | None, ...] | None = None
 
 
 _NO_DISPATCH = SlotDispatch()

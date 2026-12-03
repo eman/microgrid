@@ -37,11 +37,12 @@ __all__ = [
 
 
 def plant_model(
-    plant: Plant, step: timedelta = SLOT, *, export_stopped_until: datetime | None = None
+    plant: Plant, step: timedelta = SLOT, *, after: SlotFlow | None = None
 ) -> lgt.Projector:
     """The ground truth's one call into a plant model: the port's ``project``, on the
-    plant behind it, over whole slots of ``step``; an export window stopped before the
-    first slot stays so until ``export_stopped_until`` (``Plant.project``)."""
+    plant behind it, over whole slots of ``step``; going on from its own slot ``after``
+    where given (its hold sessions and a stopped export window carried,
+    ``Plant.project``)."""
 
     def project(
         starts: Sequence[datetime],
@@ -60,7 +61,7 @@ def plant_model(
                 pv,
                 load,
                 soc,
-                export_stopped_until=export_stopped_until,
+                after=after,
             )
         return plant.project(
             starts,
@@ -70,7 +71,7 @@ def plant_model(
             soc,
             dc_load_kw=dc_load,
             held_at_start=held_at_start,
-            export_stopped_until=export_stopped_until,
+            after=after,
         )
 
     return project
@@ -186,11 +187,7 @@ async def run(
         dc_draws=draws,
         # The plant keeping the reserve it reported (``PlantModel.with_reserve``), going
         # on from the model's own slot.
-        keeping=lambda floor, after: plant_model(
-            plant.with_reserve(floor),
-            step,
-            export_stopped_until=None if after is None else after.dispatch.export_stopped_until,
-        ),
+        keeping=lambda floor, after: plant_model(plant.with_reserve(floor), step, after=after),
         soc_tolerance=soc_tolerance,
     )
     _report(found, bindings, first, last)

@@ -418,6 +418,11 @@ def project_against_meters(
         for i in range(n)
     ]
 
+    # How far the dispatch in each slot reads ahead, for a run past a reserve change.
+    reads_ahead = (
+        [plant.reads_ahead_to(at) for at in rec.starts] if rec.reserve_soc is not None else []
+    )
+
     def floor_of(i: int) -> float:
         return model_floor[i] or configured  # a known slot's (``known``)
 
@@ -461,10 +466,16 @@ def project_against_meters(
         begin = 0
         for k in range(1, len(order) + 1):
             if k == len(order) or floor_of(order[k]) != floor_of(order[begin]):
-                # Over the rest of the run, as one projection on this floor sees it (a
-                # grid-charge window looks ahead), kept to the change: a reserve
+                # Past the change as far as the dispatch reads ahead (a grid-charge
+                # window weighs what is to come, ``Plant.reads_ahead_to``), as one
+                # projection on this floor sees it, kept to the change: a reserve
                 # reported later changes nothing before it.
-                ahead = segment(order[begin:], soc, flows[-1] if flows else None)
+                end = k
+                if k < len(order):
+                    reach = max(reads_ahead[i] for i in order[begin:k])
+                    while end < len(order) and rec.starts[order[end]] < reach:
+                        end += 1
+                ahead = segment(order[begin:end], soc, flows[-1] if flows else None)
                 flows += ahead[: k - begin]
                 soc = soc_of(flows[-1])
                 begin = k

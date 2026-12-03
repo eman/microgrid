@@ -23,8 +23,10 @@ Each user-visible change, under the release it ships in.
   ground truth as `Recording.reserve_soc`, a `keeping` projector and `soc_tolerance`,
   and the readers as `Bindings.reserve` (`ReserveSetting`, read no further than the
   entry is known) and `Recorded.reserve`. Past a reserve change the model goes on from
-  its own slot: `SlotDispatch.export_stopped_until` reports an export window that
-  stopped, and `Plant.project(export_stopped_until=...)` goes on with it stopped. The Home Assistant integration from the measured
+  its own slot, projected as far as its dispatch reads ahead (`Plant.reads_ahead_to`),
+  so a reserve reported later changes nothing before it: `Plant.project(after=...)`
+  carries that slot's hold rules' sessions (`SlotDispatch.hold_sessions`) and an export
+  window it stopped (`SlotDispatch.export_stopped_until`). The Home Assistant integration from the measured
   form's new "Battery reserve the plant keeps" entity, which publishes a new
   valuation within the minute when the reserve changes. A `LiveSession` reads it from
   `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.

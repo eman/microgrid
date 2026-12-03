@@ -648,14 +648,15 @@ def project_paths(
     dc_load_kw: Sequence[float] | None = None,
     held_at_start: bool | None = None,
     stop: Callable[[int, SlotFlow], bool] | None = None,
-    export_stopped_until: datetime | None = None,
+    after: SlotFlow | None = None,
 ) -> tuple[SlotFlow, ...]:
     """The general dispatch's flows for each slot from ``soc`` (module docstring), the
     DC-bus loads drawing ``dc_load_kw`` (None: nothing). A hold rule's session under way
     at the first slot holds the battery as ``held_at_start`` says (None: as the SOC
-    there decides, the projection not knowing when the session began); an export window
-    stopped before the first slot stays so until ``export_stopped_until``
-    (``SlotDispatch.export_stopped_until``)."""
+    there decides, the projection not knowing when the session began). A projection that
+    goes on from a slot of its own (``after``) carries its hold rules' sessions
+    (``SlotDispatch.hold_sessions``) and an export window it stopped
+    (``SlotDispatch.export_stopped_until``) in place of ``held_at_start``."""
     if not len(starts) == pv_slots(pv_kw) == len(load_kw):
         raise ValueError("starts, pv_kw and load_kw must have the same length")
     if dc_load_kw is not None and len(dc_load_kw) != len(starts):
@@ -690,7 +691,15 @@ def project_paths(
     # decided by the SOC where it starts.
     sessions: list[bool | None] = [None] * len(paths.hold_rules)
     # An export window that reached its floor.
-    stopped_until: datetime | None = export_stopped_until
+    stopped_until: datetime | None = None
+    if after is not None:
+        carried = after.dispatch.hold_sessions
+        if carried is not None:
+            if len(carried) != len(sessions):
+                raise ValueError("after: one hold session per hold rule")
+            sessions = list(carried)
+        stopped_until = after.dispatch.export_stopped_until
+        held_at_start = None  # a session starting at the first slot is the SOC's
     for index, start in enumerate(starts):
         require_utc(start)
         load = load_kw[index]
@@ -716,7 +725,8 @@ def project_paths(
         if stops:
             stopped_until = _export_end(paths, start)
         if any(session is not None for session in sessions):
-            flow = replace(flow, dispatch=replace(flow.dispatch, hold_session=kept))
+            held_now = replace(flow.dispatch, hold_session=kept, hold_sessions=tuple(sessions))
+            flow = replace(flow, dispatch=held_now)
         if stopped_until is not None and start < stopped_until:
             stopped_flow = replace(flow.dispatch, export_stopped_until=stopped_until)
             flow = replace(flow, dispatch=stopped_flow)
