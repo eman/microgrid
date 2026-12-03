@@ -284,7 +284,11 @@ class Plant:
         dc_load_kw: Sequence[float] | None = None,
         held_at_start: bool | None = None,
         stop: Callable[[int, SlotFlow], bool] | None = None,
+        export_stopped_until: datetime | None = None,
     ) -> tuple[SlotFlow, ...]:
+        """The port's :meth:`~microgrid.plant.PlantModel.project`; and where a projection
+        goes on from a slot of its own, ``export_stopped_until``: the battery-export
+        window that slot stopped (``SlotDispatch.export_stopped_until``) stays stopped."""
         if dc_load_kw is not None and not self.has_dc_loads and any(kw != 0 for kw in dc_load_kw):
             raise ValueError("the plant has no DC-bus load: its DC-bus load is 0")
         if not self.config.pv:
@@ -308,6 +312,7 @@ class Plant:
                 dc_load_kw=dc_load_kw,
                 held_at_start=held_at_start,
                 stop=stop,
+                export_stopped_until=export_stopped_until,
             )
         return _without_battery(self.config, starts, durations, self._total(pv_kw), load_kw, stop)
 

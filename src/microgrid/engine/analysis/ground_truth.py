@@ -41,8 +41,10 @@ change shows only in its prediction.
 where it is above a plant's configured one it is that plant's floor
 (``scoring.reserve_floors``). The model runs on the reserve in force, from where it
 changes on (the caller's ``keeping``: its projector on the plant keeping that reserve,
-``PlantModel.with_reserve``), and the meters' battery held there is empty, as the
-model's is. A slot whose reserve is unknown is a telemetry gap.
+``PlantModel.with_reserve``, going on from the model's own slot there, its hold session
+and a stopped export window carried), and the meters' battery held there is empty, as
+the model's is. A slot whose reserve is unknown, or beyond the engine's SOC tolerance,
+is a telemetry gap.
 """
 
 from __future__ import annotations
@@ -55,12 +57,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Final, Protocol
 from zoneinfo import ZoneInfo
 
+from microgrid.engine import SOC_TOLERANCE
 from microgrid.engine.analysis.scoring import (
     battery_exports,
     hours_ahead_bucket,
     observed_flows,
     price_hour,
     realise,
+    reported_reserve,
     reserve_floors,
     served_load,
     storage_of,
@@ -304,13 +308,15 @@ def session_holds(
     return held
 
 
-def _floors(plant: Plant, reported: Sequence[float | None] | None, n: int) -> list[float | None]:
+def _floors(
+    plant: Plant, reported: Sequence[float | None] | None, n: int, tolerance: float
+) -> list[float | None]:
     """Per slot, ``plant``'s battery's floor: its configured reserve, or the reserve the
     plant reported where above it (``reserve_floors``); None where that is unknown."""
     storage = storage_of(plant)
     if reported is None:
         return [storage.reserve_soc] * n
-    return reserve_floors(storage, reported)
+    return reserve_floors(storage, reported, tolerance)
 
 
 @dataclass(frozen=True)
@@ -351,7 +357,8 @@ def project_against_meters(
     labels: Mapping[date, tuple[str, ...]],
     dc_draws: Sequence[float] | None = None,
     noise: Noise = OBSERVED,
-    keeping: Callable[[float], Projector] | None = None,
+    keeping: Callable[[float, SlotFlow | None], Projector] | None = None,
+    soc_tolerance: float = SOC_TOLERANCE,
 ) -> Projection:
     """Run ``plant`` (through ``project``) against ``recording``; ``pinned`` derives the
     inputs and the metered routing (module docstring). ``labels``: each local day's
@@ -359,8 +366,12 @@ def project_against_meters(
     in. ``dc_draws``: the DC-bus load's draw outside the house meter, per slot (0 where
     none), for a plant model with a DC-bus load. ``noise``: the meters' floors the
     routing, the events and full and empty are read by (``EngineConfig.observed``).
-    ``keeping``: ``project`` on the plant keeping a reserve (0-1) above its configured
-    one, for a recording whose reported reserve is above it (module docstring)."""
+    ``keeping``: ``project`` on the plant keeping a reserve (0-1) at or above its
+    configured one, going on from a slot of its own (None: from the metered start),
+    where an export window it stopped stays stopped
+    (``SlotDispatch.export_stopped_until``); needed for a recording whose reported
+    reserve is above it (module docstring). ``soc_tolerance``: how far outside 0-1 a
+    reported reserve is still read (``EngineConfig.soc_tolerance``); beyond, unknown."""
     rec = recording
     n = len(rec.starts)
     step = rec.step
@@ -390,8 +401,8 @@ def project_against_meters(
         raise ValueError("one reported reserve per slot")
     # Each side's floor: the candidate's for its projection, the pinned one's for the
     # meters, so a candidate cannot move its own target.
-    model_floor = _floors(plant, rec.reserve_soc, n)
-    meters_floor = _floors(pinned, rec.reserve_soc, n)
+    model_floor = _floors(plant, rec.reserve_soc, n, soc_tolerance)
+    meters_floor = _floors(pinned, rec.reserve_soc, n, soc_tolerance)
     configured = storage_of(plant).reserve_soc
     known = [
         model_floor[i] is not None
@@ -410,8 +421,10 @@ def project_against_meters(
     def floor_of(i: int) -> float:
         return model_floor[i] or configured  # a known slot's (``known``)
 
-    def segment(indices: Sequence[int], soc: float) -> tuple[SlotFlow, ...]:
-        """The plant model from ``soc`` over ``indices``, on one reserve."""
+    def segment(indices: Sequence[int], soc: float, after: SlotFlow | None) -> tuple[SlotFlow, ...]:
+        """The plant model from ``soc`` over ``indices``, on one reserve: from the
+        metered start (``after`` None), or going on from its own slot ``after``, its hold
+        session and a stopped export window carried."""
         args = (
             [rec.starts[i] for i in indices],
             [rec.pv_kw[i] or 0.0 for i in indices],
@@ -420,28 +433,35 @@ def project_against_meters(
         )
         floor = floor_of(indices[0])
         projector = project
-        if floor > configured:
+        if floor > configured or after is not None:
             if keeping is None:
                 raise ValueError("a recording with a raised reserve needs ``keeping``")
-            projector = keeping(floor)
+            projector = keeping(floor, after)
         if not on_dc:
             return projector(*args)
         return projector(
             *args,
             dc_load=[dc_kw[i] or 0.0 for i in indices],
-            held_at_start=held[indices[0]],
+            held_at_start=held[indices[0]] if after is None else after.dispatch.hold_session,
         )
 
     def run(indices: Sequence[int]) -> tuple[SlotFlow, ...]:
         """The plant model from the first slot of ``indices`` over them: from the
-        metered SOC, and on from where the reserve changes, from its own SOC there."""
+        metered SOC, and on from where the reserve changes, from its own slot there. A
+        reported reserve the model takes lower (at or above saturation) starts it no
+        higher than its floor, as the engine does (``Engine.value``)."""
         order = list(indices)
+        first = order[0]
+        soc = soc_start_f[first] or 0.0
+        if rec.reserve_soc is not None:
+            reported = reported_reserve(rec.reserve_soc[first], soc_tolerance)
+            if reported is not None and floor_of(first) < reported:
+                soc = min(soc, floor_of(first))
         flows: list[SlotFlow] = []
         begin = 0
-        soc = soc_start_f[order[0]] or 0.0
         for k in range(1, len(order) + 1):
             if k == len(order) or floor_of(order[k]) != floor_of(order[begin]):
-                flows += segment(order[begin:k], soc)
+                flows += segment(order[begin:k], soc, flows[-1] if flows else None)
                 soc = soc_of(flows[-1])
                 begin = k
         return tuple(flows)
@@ -454,8 +474,6 @@ def project_against_meters(
         rec.stored_before,
         plant=metered,
     )
-    if rec.reserve_soc is not None:
-        observed = [None if not known[i] else flow for i, flow in enumerate(observed)]
     # The DC-bus load is a load like any other: the meters' side keeps it, as the
     # model's side does (served_load).
     realised = realise(

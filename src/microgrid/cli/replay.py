@@ -142,7 +142,11 @@ async def run(
         ),
         # The reserve the plant reported: its battery held there is empty, as the
         # valuations took it.
-        reserve=None if recorded.reserve is None else reserve_floors(storage, recorded.reserve),
+        reserve=(
+            None
+            if recorded.reserve is None
+            else reserve_floors(storage, recorded.reserve, setup.engine.config.soc_tolerance)
+        ),
     )
 
     print(

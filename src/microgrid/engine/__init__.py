@@ -72,6 +72,7 @@ Without PV it takes no PV forecast. Without either, every kWh is the import pric
 from microgrid.engine._api import (
     ENGINE_CONTRACT,
     MODEL_VERSION,
+    SOC_TOLERANCE,
     VALUATION_SCHEMA,
     Engine,
     EngineConfig,
@@ -99,6 +100,7 @@ __all__ = [
     "ENGINE_CONTRACT",
     "ENGINE_SCHEMA",
     "MODEL_VERSION",
+    "SOC_TOLERANCE",
     "VALUATION_SCHEMA",
     "Assessment",
     "BatteryValue",

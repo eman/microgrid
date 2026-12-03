@@ -506,6 +506,7 @@ def dataset_bindings(setup: Setup, dataset: Dataset, *, limits: Limits | None = 
                 _entity(RESERVE),
                 reserve.unit if reserve.unit is not None else "",
                 _DATASET_CARRY_IN,
+                reserve.known_until,
             )
             if (reserve := dataset.series(RESERVE)) is not None
             else None

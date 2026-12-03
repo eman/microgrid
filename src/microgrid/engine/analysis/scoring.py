@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
-from microgrid.engine import Regime
+from microgrid.engine import SOC_TOLERANCE, Regime
 from microgrid.engine.extend import (
     MODEL,
     OBSERVED,
@@ -54,14 +54,29 @@ def storage_of(plant: PlantModel) -> Storage:
     return storage
 
 
-def reserve_floors(storage: Storage, reported: Sequence[float | None]) -> list[float | None]:
-    """Per slot, the battery's floor: the reserve the plant reported (0-1) where it is
-    above ``storage``'s configured one, else that one, as the engine takes a reported
-    reserve (``Inputs.reserve_soc``): below saturation by the model's noise floor, so a
-    battery reported to keep all it holds still fills. None where the reserve is
-    unknown."""
+def reported_reserve(soc: float | None, tolerance: float = SOC_TOLERANCE) -> float | None:
+    """A reported reserve (0-1) as the engine reads one (``Inputs.reserve_soc``):
+    clamped to 0-1 within ``tolerance`` (``EngineConfig.soc_tolerance``); None where it
+    is missing or beyond it (a percent read as a fraction), so unknown."""
+    if soc is None or not -tolerance <= soc <= 1 + tolerance:
+        return None  # NaN fails the comparison too
+    return min(max(soc, 0.0), 1.0)
+
+
+def reserve_floors(
+    storage: Storage, reported: Sequence[float | None], tolerance: float = SOC_TOLERANCE
+) -> list[float | None]:
+    """Per slot, the battery's floor: the reserve the plant reported (0-1,
+    :func:`reported_reserve`) where it is above ``storage``'s configured one, else that
+    one, as the engine takes a reported reserve: below saturation by the model's noise
+    floor, so a battery reported to keep all it holds still fills. None where the
+    reserve is unknown."""
     top = storage.saturation_soc - MODEL.soc
-    return [None if soc is None else max(storage.reserve_soc, min(soc, top)) for soc in reported]
+    floors: list[float | None] = []
+    for value in reported:
+        soc = reported_reserve(value, tolerance)
+        floors.append(None if soc is None else max(storage.reserve_soc, min(soc, top)))
+    return floors
 
 
 def soc_end(flow: SlotFlow) -> float:

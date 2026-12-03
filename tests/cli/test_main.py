@@ -469,3 +469,33 @@ def test_check_plant_and_replay_read_the_reserve_the_plant_reported(
         assert main(["replay", "--data", str(data), *span, "--every", "3h"]) == 0
         out[data] = capsys.readouterr().out
     assert out[EXAMPLE] != out[tmp_path]
+
+
+def test_a_reserve_known_for_less_than_the_meters_is_unknown_past_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A reserve entry that ends before the meters do: read to where it is known, and
+    unknown past it (check-plant's gap), never a failed read: the ledger, and the lots
+    a valuation takes, read as without it."""
+    from microgrid.cli.dataset import Entry, write_dataset
+
+    whole = read_dataset(EXAMPLE)
+    soc = whole.series("soc")
+    assert soc is not None
+    ends = datetime(2026, 10, 23, 12, tzinfo=UTC)
+    kept = Series.of([(soc.samples[0].at, 10.0)], known_until=ends, unit="%")
+    write_dataset(tmp_path, {**whole.entries, "reserve_soc": Entry("number", kept)})
+    for name in ("plant.toml", "engine.toml"):
+        (tmp_path / name).write_bytes((EXAMPLE / name).read_bytes())
+    ledger = ["ledger", "--from", "2026-10-21", "--to", "2026-10-26"]
+    value = ["value", "--at", "2026-10-22T12:00Z"]
+    out = {}
+    for data in (EXAMPLE, tmp_path):
+        assert main([*ledger, "--data", str(data)]) == 0
+        assert main([*value, "--data", str(data)]) == 0
+        out[data] = capsys.readouterr().out
+    assert out[tmp_path] == out[EXAMPLE]
+    span = ["--from", "2026-10-22", "--to", "2026-10-24"]
+    assert main(["check-plant", "--data", str(tmp_path), *span]) == 0
+    days = [line for line in capsys.readouterr().out.splitlines() if line.startswith("2026-10-2")]
+    assert [("telemetry gap" in line) for line in days] == [False, True, True]

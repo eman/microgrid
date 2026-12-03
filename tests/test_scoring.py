@@ -22,6 +22,7 @@ from microgrid.engine.analysis.scoring import (
     observed_regime,
     price_hour,
     realise,
+    reported_reserve,
     reserve_floors,
     route_hour,
     served_load,
@@ -539,3 +540,10 @@ def test_a_battery_held_at_a_reported_reserve_is_empty_to_the_rule() -> None:
     known = [flow for flow in flows if flow is not None]
     with pytest.raises(ValueError, match="one reserve per flow"):
         price_flows(STORAGE, known, prices, [EXPORT] * n, 144, reserve=[0.65])
+
+
+def test_a_reported_reserve_is_read_as_the_engine_reads_an_soc() -> None:
+    assert reported_reserve(1.004) == 1.0 and reported_reserve(-0.004) == 0.0
+    assert reported_reserve(20.0) is None and reported_reserve(-0.5) is None
+    assert reported_reserve(float("nan")) is None and reported_reserve(None) is None
+    assert reserve_floors(STORAGE, [20.0, 0.3], tolerance=0.0) == [None, 0.3]

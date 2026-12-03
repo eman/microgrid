@@ -18,9 +18,13 @@ Each user-visible change, under the release it ships in.
   where it was reported on, and both it and `replay` read the meters' battery held at
   it as empty, so a raised reserve is no longer scored as the model's error. The
   scoring takes it as `reserve` (`price_flows`, `importing`, `realise`, `price_hour`,
-  `observed_regime`, `routing_class`; `scoring.reserve_floors`), the ground truth as
-  `Recording.reserve_soc` and a `keeping` projector, and the readers as
-  `Bindings.reserve` (`ReserveSetting`) and `Recorded.reserve`. The Home Assistant integration from the measured
+  `observed_regime`, `routing_class`; `scoring.reserve_floors`, read as the engine
+  reads it by `scoring.reported_reserve` within `SOC_TOLERANCE`, now public), the
+  ground truth as `Recording.reserve_soc`, a `keeping` projector and `soc_tolerance`,
+  and the readers as `Bindings.reserve` (`ReserveSetting`, read no further than the
+  entry is known) and `Recorded.reserve`. Past a reserve change the model goes on from
+  its own slot: `SlotDispatch.export_stopped_until` reports an export window that
+  stopped, and `Plant.project(export_stopped_until=...)` goes on with it stopped. The Home Assistant integration from the measured
   form's new "Battery reserve the plant keeps" entity, which publishes a new
   valuation within the minute when the reserve changes. A `LiveSession` reads it from
   `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.

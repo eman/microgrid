@@ -159,11 +159,13 @@ class DcLoadMeter:
 class ReserveSetting:
     """The reserve the plant reports keeping, as recorded: a setting, in ``unit`` (``%``;
     empty: a fraction), its last value carried in from ``carry_in`` back, as a recorder
-    writes a setting only when it changes."""
+    writes a setting only when it changes; read no further than ``known_until`` (None:
+    as far as asked), and unknown past it."""
 
     entity: str
     unit: str
     carry_in: timedelta
+    known_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,11 +315,19 @@ async def read_recorded(
     reserve: tuple[float | None, ...] | None = None
     if bindings.reserve is not None:
         setting = bindings.reserve
-        kept = await history.numeric_series(setting.entity, start, end, carry_in=setting.carry_in)
-        reserve = tuple(
-            None if (soc := value_at(kept, at)) is None else convert(soc, setting.unit, "fraction")
-            for at in starts
-        )
+        until = end if setting.known_until is None else min(end, setting.known_until)
+        if until <= start:
+            reserve = (None,) * len(starts)
+        else:
+            kept = await history.numeric_series(
+                setting.entity, start, until, carry_in=setting.carry_in
+            )
+            reserve = tuple(
+                None
+                if (soc := value_at(kept, at)) is None
+                else convert(soc, setting.unit, "fraction")
+                for at in starts
+            )
 
     return Recorded(
         starts=tuple(starts),

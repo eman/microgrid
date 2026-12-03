@@ -22,9 +22,10 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from microgrid.cli.history import Bindings, History, read_recording
+from microgrid.engine import SOC_TOLERANCE
 from microgrid.engine.analysis import ground_truth as lgt
 from microgrid.engine.analysis.scoring import BUCKETS, bucket_label
-from microgrid.engine.extend import PlantModel, SlotFlow
+from microgrid.engine.extend import SlotFlow
 from microgrid.engine.series import SLOT
 from microgrid.plant import Plant
 
@@ -35,10 +36,12 @@ __all__ = [
 ]
 
 
-def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
+def plant_model(
+    plant: Plant, step: timedelta = SLOT, *, export_stopped_until: datetime | None = None
+) -> lgt.Projector:
     """The ground truth's one call into a plant model: the port's ``project``, on the
-    plant behind it, over whole slots of ``step``."""
-    model: PlantModel = plant
+    plant behind it, over whole slots of ``step``; an export window stopped before the
+    first slot stays so until ``export_stopped_until`` (``Plant.project``)."""
 
     def project(
         starts: Sequence[datetime],
@@ -51,8 +54,15 @@ def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
         held_at_start: bool | None = None,
     ) -> tuple[SlotFlow, ...]:
         if dc_load is None:
-            return model.project(starts, [step] * len(starts), pv, load, soc)
-        return model.project(
+            return plant.project(
+                starts,
+                [step] * len(starts),
+                pv,
+                load,
+                soc,
+                export_stopped_until=export_stopped_until,
+            )
+        return plant.project(
             starts,
             [step] * len(starts),
             pv,
@@ -60,6 +70,7 @@ def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
             soc,
             dc_load_kw=dc_load,
             held_at_start=held_at_start,
+            export_stopped_until=export_stopped_until,
         )
 
     return project
@@ -143,10 +154,16 @@ def _report(found: lgt.Projection, bindings: Bindings, first: date, last: date) 
 
 
 async def run(
-    args: argparse.Namespace, bindings: Bindings, history: History, *, step: timedelta = SLOT
+    args: argparse.Namespace,
+    bindings: Bindings,
+    history: History,
+    *,
+    step: timedelta = SLOT,
+    soc_tolerance: float = SOC_TOLERANCE,
 ) -> int:
     """The plant model against the meters over ``--from`` to ``--to``, on slots of
-    ``step`` (``EngineConfig.slot``), printed."""
+    ``step`` (``EngineConfig.slot``), a reported reserve read within ``soc_tolerance``
+    (``EngineConfig.soc_tolerance``), printed."""
     first, last = args.first, args.last
     if first > last:
         raise SystemExit(f"--from ({first}) is after --to ({last})")
@@ -167,8 +184,14 @@ async def run(
         tz=bindings.timezone,
         labels={},
         dc_draws=draws,
-        # The plant keeping the reserve it reported (``PlantModel.with_reserve``).
-        keeping=lambda floor: plant_model(plant.with_reserve(floor), step),
+        # The plant keeping the reserve it reported (``PlantModel.with_reserve``), going
+        # on from the model's own slot.
+        keeping=lambda floor, after: plant_model(
+            plant.with_reserve(floor),
+            step,
+            export_stopped_until=None if after is None else after.dispatch.export_stopped_until,
+        ),
+        soc_tolerance=soc_tolerance,
     )
     _report(found, bindings, first, last)
     return 0

@@ -27,7 +27,7 @@ from microgrid.engine.analysis.ground_truth import (
     session_holds,
 )
 from microgrid.engine.analysis.scoring import soc_end
-from microgrid.engine.extend import Flows, SlotFlow
+from microgrid.engine.extend import Flows, SlotDispatch, SlotFlow
 from microgrid.engine.series import SLOT, slot_starts
 from microgrid.plant import (
     WORKING_KW,
@@ -64,10 +64,11 @@ def _project(native: NativePlant) -> Projector:
     return run
 
 
-def _keeping(native: NativePlant) -> Callable[[float], Projector]:
-    """``native``'s projector on its battery keeping a reserve."""
+def _keeping(native: NativePlant) -> Callable[[float, SlotFlow | None], Projector]:
+    """``native``'s projector on its battery keeping a reserve (it has no export window
+    to carry)."""
 
-    def keeping(floor: float) -> Projector:
+    def keeping(floor: float, after: SlotFlow | None) -> Projector:
         return _project(replace(native, battery=replace(native.battery, reserve_soc=floor)))
 
     return keeping
@@ -162,7 +163,7 @@ def _run(
     rec: Recording,
     labels: dict[date, tuple[str, ...]] | None = None,
     *,
-    keeping: Callable[[float], Projector] | None = None,
+    keeping: Callable[[float, SlotFlow | None], Projector] | None = None,
 ) -> Projection:
     return project_against_meters(
         rec,
@@ -529,3 +530,90 @@ def test_an_unknown_reserve_is_a_gap_and_a_raised_one_needs_keeping() -> None:
         _run(rec)
     with pytest.raises(ValueError, match="one reported reserve per slot"):
         _run(replace(rec, reserve_soc=(0.65,)), keeping=_keeping(EXAMPLE_PLANT))
+
+
+def test_a_reserve_beyond_the_engines_tolerance_is_unknown() -> None:
+    """A percent read as a fraction (20 for 20 %), or below 0: unknown, as the engine
+    reads it, so a gap; not a floor at saturation or the configured reserve."""
+    rec = _recording(days=1, soc=0.8)
+    n = len(rec.starts)
+    for wrong in (20.0, -0.5):
+        found = _run(replace(rec, reserve_soc=(wrong,) * n), keeping=_keeping(EXAMPLE_PLANT))
+        assert [day.reasons for day in found.days] == [(GAP,)] and not found.runs
+    within = replace(rec, reserve_soc=(1.004,) * n)  # 100.4 %: clamped, so known
+    assert _run(within, keeping=_keeping(EXAMPLE_PLANT)).days[0].reasons == ()
+
+
+def test_a_reserve_at_the_configured_one_leaves_the_meters_as_they_were() -> None:
+    """Only a slot whose reserve is unknown leaves the meters' rule: a model input
+    missing (PV) does not, with a reserve or without."""
+    rec = _recording(days=2, soc=0.8)
+    pv = list(rec.pv_kw)
+    pv[30] = None
+    rec = replace(rec, pv_kw=tuple(pv))
+    kept = replace(rec, reserve_soc=(EXAMPLE_PLANT.battery.reserve_soc,) * len(rec.starts))
+    assert _run(kept) == _run(rec)
+
+
+def test_a_run_goes_on_from_its_own_slot_where_the_reserve_changes() -> None:
+    """Past a reserve change the model goes on from its own last slot: its hold session
+    (not the meters' answer at the session's start) and the export window it stopped;
+    and a reserve the model takes lower (at saturation) starts it no higher."""
+    rec = _recording(soc=1.0)
+    n = len(rec.starts)
+    session = range(60, 72)
+    flows, dc, draws = list(rec.flows), [0.1] * n, [0.0] * n
+    for i in session:
+        flow = flows[i]
+        assert flow is not None
+        flows[i] = replace(flow, consumed=flow.consumed + 3.0, grid_to_load=flow.grid_to_load + 3.0)
+        dc[i], draws[i] = 2.9, 3.0
+    reserve = [0.0] * n
+    reserve[66:] = [0.3] * (n - 66)
+    reserve[:6] = [1.0] * 6  # at saturation: the floor just below it
+    rec = replace(rec, flows=tuple(flows), dc_load_kw=tuple(dc), reserve_soc=tuple(reserve))
+    stopped = rec.starts[-1]
+    calls: list[tuple[datetime, float, bool | None, float | None, SlotFlow | None]] = []
+
+    def projector(floor: float | None, after: SlotFlow | None) -> Projector:
+        def run(
+            starts: Sequence[datetime],
+            pv: Sequence[float],
+            load: Sequence[float],
+            soc: float,
+            /,
+            *,
+            dc_load: Sequence[float] | None = None,
+            held_at_start: bool | None = None,
+        ) -> tuple[SlotFlow, ...]:
+            calls.append((starts[0], soc, held_at_start, floor, after))
+            # The model's own answer: no hold, an export window stopped.
+            dispatch = SlotDispatch(hold_session=False, export_stopped_until=stopped)
+            return tuple(
+                SlotFlow(start=at, soc_start=soc, soc_end=soc, dispatch=dispatch) for at in starts
+            )
+
+        return run
+
+    project_against_meters(
+        rec,
+        pinned=PLANT,
+        plant=_dc_plant(hold_below=1.0),  # the meters' session start holds
+        project=projector(None, None),
+        tz=TZ,
+        labels={},
+        dc_draws=draws,
+        keeping=projector,
+    )
+    # Runs crossing the change go on from their own slot; one starting there (the
+    # hour's) starts from the meters, its hold the session start's.
+    at_change = [call for call in calls if call[0] == rec.starts[66]]
+    going_on = [call for call in at_change if call[4] is not None]
+    assert going_on and len(going_on) < len(at_change)
+    for _, _, held, floor, after in going_on:
+        assert held is False and floor == 0.3
+        assert after is not None and after.dispatch.export_stopped_until == stopped
+    (fresh,) = [call for call in at_change if call[4] is None]
+    assert fresh[2] is True
+    firsts = [call for call in calls if call[0] == rec.starts[0]]  # the day's, the hour's
+    assert firsts and all(c[1] < 1.0 and c[3] is not None and c[1] == c[3] for c in firsts)

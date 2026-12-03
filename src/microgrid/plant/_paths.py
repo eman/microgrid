@@ -648,11 +648,14 @@ def project_paths(
     dc_load_kw: Sequence[float] | None = None,
     held_at_start: bool | None = None,
     stop: Callable[[int, SlotFlow], bool] | None = None,
+    export_stopped_until: datetime | None = None,
 ) -> tuple[SlotFlow, ...]:
     """The general dispatch's flows for each slot from ``soc`` (module docstring), the
     DC-bus loads drawing ``dc_load_kw`` (None: nothing). A hold rule's session under way
     at the first slot holds the battery as ``held_at_start`` says (None: as the SOC
-    there decides, the projection not knowing when the session began)."""
+    there decides, the projection not knowing when the session began); an export window
+    stopped before the first slot stays so until ``export_stopped_until``
+    (``SlotDispatch.export_stopped_until``)."""
     if not len(starts) == pv_slots(pv_kw) == len(load_kw):
         raise ValueError("starts, pv_kw and load_kw must have the same length")
     if dc_load_kw is not None and len(dc_load_kw) != len(starts):
@@ -686,7 +689,8 @@ def project_paths(
     # Each hold rule's session: None outside one, else whether it holds the battery,
     # decided by the SOC where it starts.
     sessions: list[bool | None] = [None] * len(paths.hold_rules)
-    stopped_until: datetime | None = None  # an export window that reached its floor
+    # An export window that reached its floor.
+    stopped_until: datetime | None = export_stopped_until
     for index, start in enumerate(starts):
         require_utc(start)
         load = load_kw[index]
@@ -713,6 +717,9 @@ def project_paths(
             stopped_until = _export_end(paths, start)
         if any(session is not None for session in sessions):
             flow = replace(flow, dispatch=replace(flow.dispatch, hold_session=kept))
+        if stopped_until is not None and start < stopped_until:
+            stopped_flow = replace(flow.dispatch, export_stopped_until=stopped_until)
+            flow = replace(flow, dispatch=stopped_flow)
         stored = level
         flows.append(flow)
         if stop is not None and stop(index, flow):

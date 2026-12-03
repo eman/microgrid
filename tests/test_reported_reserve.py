@@ -345,3 +345,40 @@ def test_a_grid_charge_window_below_the_reported_reserve_still_charges() -> None
     trace = valuation.model.flows[0]
     assert max(f.soc_end or 0.0 for f in trace) == pytest.approx(0.6)
     assert all(f.battery_out == pytest.approx(0.0, abs=1e-9) for f in trace)
+
+
+def test_a_projection_going_on_from_a_stopped_export_window_stays_stopped() -> None:
+    """A projection that goes on from a slot of its own (the ground truth past a reserve
+    change) keeps the export window it stopped: the battery does not export again in
+    it, as one projection would not."""
+    from datetime import time, timedelta
+    from zoneinfo import ZoneInfo
+
+    from microgrid.plant import Battery, BatteryPart, Dispatch, ExportWindow, Inverter, PvArray
+
+    tz = ZoneInfo("America/Los_Angeles")
+    plant = Plant(
+        PlantConfig(
+            tz=tz,
+            pv=(PvArray("roof", "ac"),),
+            battery=BatteryPart(
+                Battery(10.0, 8.0, 8.0, 1.0, 1.0, reserve_soc=0.1), "ac", inverter=Inverter()
+            ),
+            dispatch=Dispatch(export_windows=(ExportWindow(time(18), time(19), 5.0, 0.2),)),
+        )
+    )
+    slot = timedelta(minutes=10)
+    start = datetime(2026, 12, 2, 18, tzinfo=tz).astimezone(UTC)
+    starts = [start + k * slot for k in range(3)]
+    flows = plant.project(starts, [slot] * 3, [0.0] * 3, [0.0] * 3, 0.25)
+    end = datetime(2026, 12, 2, 19, tzinfo=tz).astimezone(UTC)
+    assert flows[0].dispatch.run_end is not None  # it reaches its floor in the first slot
+    assert all(flow.dispatch.export_stopped_until == end for flow in flows)
+    # Going on at 18:10 from a higher SOC (a lower floor since): still stopped.
+    later = starts[1:]
+    fresh = plant.project(later, [slot] * 2, [0.0] * 2, [0.0] * 2, 0.5)
+    assert fresh[0].battery_export > 0  # a projection of its own exports again
+    going_on = plant.project(later, [slot] * 2, [0.0] * 2, [0.0] * 2, 0.5, export_stopped_until=end)
+    assert all(flow.battery_export == 0 for flow in going_on)
+    after = plant.project([end], [slot], [0.0], [0.0], 0.5, export_stopped_until=end)
+    assert after[0].dispatch.export_stopped_until is None  # past the window's end

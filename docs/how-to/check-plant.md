@@ -23,9 +23,11 @@ uv run microgrid check-plant --data examples/dataset --from 2026-10-21 --to 2026
 
 The days are local, `--to` included. Where the dataset records the reserve the plant
 reported, the model runs on it as it runs on the metered PV: above the plant file's
-`reserve_soc`, it is the battery's floor from where it was reported on, and the meters'
-battery held there is empty, as the model's is. A slot whose reserve is unknown is a
-telemetry gap. Without it, a plant that held a raised reserve shows that hold as the
+`reserve_soc`, it is the battery's floor from where it was reported on (the model going
+on from its own state there: a hold rule's session, an export window it stopped), and
+the meters' battery held there is empty, as the model's is. A slot whose reserve is
+unknown (not recorded then, or beyond the engine's `soc_tolerance`, a percent read as a
+fraction) is a telemetry gap. Without it, a plant that held a raised reserve shows that hold as the
 model's error.
 
 It runs the model two ways:

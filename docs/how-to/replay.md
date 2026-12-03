@@ -62,7 +62,9 @@ Every score is split by how far ahead the slot was valued: 0-1 h, 1-3 h, 3-12 h,
 Where the dataset records the [reserve](../concepts/inputs.md#reserve) the plant
 reported, the valuations run on it, and so does the rule over the meters: a battery held
 at the reserve is empty, a kWh taken before it imported where it holds. A slot whose
-reserve is unknown is not scored.
+reserve is unknown (not recorded then, or beyond the engine's `soc_tolerance`) is left
+out of the marginal cost and regime scores; the surplus does not rest on the reserve,
+and is scored there.
 
 A valuation that fell back to the import price is counted, not scored: it is not a
 forecast.
