@@ -33,6 +33,9 @@ class Cause(StrEnum):
     PV_FORECAST = "pv_forecast"
     BATTERY_SOC = "battery_soc"
     WORK_MODE = "work_mode"
+    #: The reserve the plant reports keeping (``Inputs.reserve_soc``), where it is given:
+    #: unknown at the moment, the battery may hold back anything.
+    RESERVE_SOC = "reserve_soc"
     LOAD_FORECAST = "load_forecast"
     PLANT_MODEL = "plant_model"
     #: A live value's own, besides the valuation's.

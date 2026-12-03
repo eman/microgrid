@@ -58,10 +58,15 @@ class Basis:
     #: (import, export) per kWh by slot start, compared on the slots both cover.
     prices: Mapping[datetime, tuple[float, float]]
     load_issued_at: datetime | None = None
+    #: The reserve the plant reported keeping (None: none read): the battery's floor, which
+    #: the plant may change at any time (more held back ahead of a storm).
+    reserve: float | None = None
 
     def same_as(self, other: Basis) -> bool:
         """True when nothing the values rest on changed."""
         if self.pv_issued_at != other.pv_issued_at or self.load_issued_at != other.load_issued_at:
+            return False
+        if self.reserve != other.reserve:
             return False
         shared = self.prices.keys() & other.prices.keys()
         return all(

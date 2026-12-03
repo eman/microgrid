@@ -76,6 +76,12 @@ class Inputs:
     #: without them, all it holds is of unknown origin, at the import price, and the output
     #: names ``battery_lots`` (R-7), the valuation standing.
     lots: Series[Lots] | None = None
+    #: The reserve the plant reports keeping now, 0-1: the SOC it will not discharge
+    #: below (its backup reserve, which it may raise itself, as in winter). Where it is
+    #: above the plant's configured ``reserve_soc``, it is the battery's floor for the
+    #: whole run, so the battery offers only what it holds above it. Optional; given and
+    #: unknown at the moment, it is the ``reserve_soc`` cause (R-7).
+    reserve_soc: Series[float] | None = None
 
 
 def issued[V](series: Series[Forecast[V]] | None, at: datetime) -> list[Forecast[V]]:

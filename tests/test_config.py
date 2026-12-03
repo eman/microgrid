@@ -405,16 +405,6 @@ def test_the_zone_is_compared_by_key_and_never_looked_up() -> None:
             lambda: PlantConfig(
                 tz=PACIFIC,
                 battery=BatteryPart(BATTERY, "ac", inverter=DRAWS),
-                dispatch=Dispatch(
-                    grid_charge=(GridCharge(start=time(12), end=time(15), target_soc=0.05),)
-                ),
-            ),
-            "dispatch.grid_charge[0].target_soc: must be above the battery's reserve",
-        ),
-        (
-            lambda: PlantConfig(
-                tz=PACIFIC,
-                battery=BatteryPart(BATTERY, "ac", inverter=DRAWS),
                 grid=GridLimits(export_limit_kw=0.0),
                 dispatch=Dispatch(export_windows=(ExportWindow(time(17), time(19), 3.0, 0.3),)),
             ),
@@ -730,3 +720,26 @@ def test_a_plant_1_file_is_told_the_wears_new_names() -> None:
     data["schema"] = "plant/1"
     with pytest.raises(PlantConfigError, match="wear_charge_per_kwh and wear_discharge_per_kwh"):
         PlantConfig.from_mapping(data, tz=PACIFIC)
+
+
+def test_a_file_refuses_rules_at_or_below_the_reserve_a_plant_in_code_keeps() -> None:
+    """A grid-charge window or a hold rule at or below the reserve never acts on a
+    battery at or above it: a plant file is refused it. A plant in code keeps it, as
+    ``with_reserve`` does, for a battery that starts below a raised reserve."""
+    mapping = example_mapping("ac_coupled_hybrid", PACIFIC)
+    battery = mapping["battery"]
+    dispatch = mapping["dispatch"]
+    assert isinstance(battery, dict) and isinstance(dispatch, dict)
+    windows = dispatch["grid_charge"]
+    assert isinstance(windows, list) and isinstance(windows[0], dict)
+    windows[0]["target_soc"] = battery["reserve_soc"]
+    with pytest.raises(PlantConfigError) as raised:
+        PlantConfig.from_mapping(mapping, tz=PACIFIC)
+    assert raised.value.errors == (
+        "dispatch.grid_charge[0].target_soc: must be above the battery's reserve",
+    )
+    plant = Plant(
+        PlantConfig.from_mapping(example_mapping("ac_coupled_hybrid", PACIFIC), tz=PACIFIC)
+    )
+    raised_floor = plant.with_reserve(0.7)
+    assert raised_floor.config.dispatch.grid_charge == plant.config.dispatch.grid_charge

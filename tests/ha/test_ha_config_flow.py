@@ -247,6 +247,16 @@ def test_a_form_becomes_its_section() -> None:
     }
 
 
+def test_the_measured_form_takes_the_reserve_entity() -> None:
+    plant = read_plant(plant_data(), "Europe/Berlin")
+    form = {"soc": "sensor.battery_soc", "dispatch_as_modelled": True}
+    assert "reserve" in measured_schema(plant, {}).schema
+    section = measured_from_form(plant, {**form, "reserve": "number.backup_soc"})
+    assert section["reserve"] == "number.backup_soc"
+    check_measured(plant, section)
+    assert "reserve" not in measured_from_form(plant, form)
+
+
 def test_the_measured_form_shows_the_recorded_prices_and_keeps_the_inverter() -> None:
     """The measured form edits the recorded prices; the inverter, which it does not show,
     survives an edit; the prices are both named or neither."""

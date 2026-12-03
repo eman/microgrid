@@ -4,6 +4,8 @@ realised. Each time in the span is valued from what a client had received by the
 published (:mod:`microgrid.cli.evaluation`): the surplus against the PV the plant
 exported or curtailed, the marginal cost against the price a kWh realised by today's
 rule (``microgrid.engine.analysis.scoring.realise``), the regime against the metered one.
+Where the dataset records the reserve the plant reported, the meters' battery is empty at
+it, as the valuations took it (``scoring.reserve_floors``).
 
 The span's inputs and meters come from a dataset (``--data``). Only slots inside the
 span are scored: past its end, nothing is metered.
@@ -33,6 +35,7 @@ from microgrid.engine.analysis.scoring import (
     battery_exports,
     observed_flows,
     realise,
+    reserve_floors,
     storage_of,
 )
 from microgrid.engine.series import means, slot_starts
@@ -120,8 +123,9 @@ async def run(
         recorded.stored_before,
         plant=meters.plant,
     )
+    storage = storage_of(meters.plant)  # the meters' plant (meters_plant)
     realised = realise(
-        storage_of(meters.plant),  # the meters' plant (meters_plant)
+        storage,
         flows,
         recorded.p_import,
         recorded.p_export,
@@ -135,6 +139,13 @@ async def run(
             stored_costs(recorded, setup.plant, lots)
             if setup.engine.config.pricing.battery_value == "stored_cost"
             else None
+        ),
+        # The reserve the plant reported: its battery held there is empty, as the
+        # valuations took it.
+        reserve=(
+            None
+            if recorded.reserve is None
+            else reserve_floors(storage, recorded.reserve, setup.engine.config.soc_tolerance)
         ),
     )
 

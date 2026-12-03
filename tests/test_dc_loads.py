@@ -360,9 +360,11 @@ def test_hold_rules_round_trip_and_are_checked() -> None:
         "dispatch.hold_rules[0]: a hold rule needs a battery",
         "dispatch.hold_rules[0]: a hold rule needs a DC-bus load (its session is one's draw)",
     }
-    low = Battery(10.0, 20.0, 20.0, 1.0, 1.0, reserve_soc=0.7)
+    # A rule at or below the reserve never acts on a battery that holds its reserve: a
+    # file is refused it (a plant in code, ``with_reserve``'s, keeps it).
+    low = {**mapping, "battery": {**mapping["battery"], "reserve_soc": 0.7}}  # type: ignore[dict-item]
     with pytest.raises(PlantConfigError, match="start_below_soc: must be above the battery's"):
-        replace(config, battery=BatteryPart(low, "dc_bus", dc_charge_kw=10.0, dc_discharge_kw=10.0))
+        PlantConfig.from_mapping(low, tz=PACIFIC)
     bad = {**mapping, "dispatch": {"hold_rules": [{"dc_load_above_kw": 1.0}]}}
     with pytest.raises(PlantConfigError, match=r"hold_rules\[0\]\.start_below_soc"):
         PlantConfig.from_mapping(bad, tz=PACIFIC)

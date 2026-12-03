@@ -217,9 +217,10 @@ price holds for in the slot, in the order the plant serves a load:
    curtailed);
 2. **`pv`**: PV charging the battery, diverted, at the bottom of the dead band;
 3. **`battery`**: discharge up to its limit and the energy above its reserve, at the
-   top of the dead band. Where the meters show the plant holding its battery above its
-   configured reserve, the reserve is the SOC measured then (`battery_reserve`), so a
-   battery the plant will not discharge offers nothing;
+   top of the dead band. The reserve is the plant file's, or the higher one the plant
+   reports keeping ([reserve](../concepts/inputs.md#reserve)); where the meters show the
+   plant holding its battery above that, the reserve is the SOC measured then
+   (`battery_reserve`), so a battery the plant will not discharge offers nothing;
 4. **`grid`**: without limit (`kw` null), at the import price.
 
 The order is the plant's, not sorted by price: the battery's step can cost more than the

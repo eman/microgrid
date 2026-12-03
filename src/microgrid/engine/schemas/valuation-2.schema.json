@@ -10,6 +10,7 @@
         "pv_forecast",
         "battery_soc",
         "work_mode",
+        "reserve_soc",
         "load_forecast",
         "plant_model",
         "pv_power",

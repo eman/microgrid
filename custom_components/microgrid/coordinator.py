@@ -435,6 +435,11 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 if has_battery and telemetry is not None
                 else None
             ),
+            reserve_soc=(
+                telemetry.reserve_series(now, self.vouched_until(now))
+                if has_battery and telemetry is not None
+                else None
+            ),
             lots=lots,
         )
 
@@ -452,6 +457,11 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 pv_issued_at=_issued(self._received.get(CONF_PV_FORECAST)),
                 load_issued_at=_issued(self._received.get(CONF_LOAD_FORECAST)),
                 prices={slot.start: (slot.p_import, slot.p_export) for slot in valuation.slots},
+                reserve=(
+                    inputs.reserve_soc.samples[-1].value
+                    if inputs.reserve_soc is not None and inputs.reserve_soc.samples
+                    else None
+                ),
             )
             assessment = Assessment(valuation.kind, tuple(map(str, valuation.degraded)))
             reason = decide(self.policy, valuation.now, self._last, basis, assessment)
@@ -508,6 +518,7 @@ class MicrogridCoordinator(DataUpdateCoordinator[Snapshot]):
                 else None
             ),
             dispatch_as_modelled=telemetry.dispatch_series(now, until) if has_battery else None,
+            reserve_soc=telemetry.reserve_series(now, until) if has_battery else None,
             meters=meters,
             measured_load=(
                 telemetry.house.series(now, until) if telemetry.house is not None else None

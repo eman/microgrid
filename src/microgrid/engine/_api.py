@@ -63,6 +63,7 @@ from microgrid.engine._supply import Step, supply_stack
 from microgrid.engine._surplus import PvMaybe, forecast_surplus
 from microgrid.engine._timeline import SLOT, horizon_slots, slot_floor
 from microgrid.engine._value import (
+    MODEL,
     OBSERVED,
     BatteryValue,
     Model,
@@ -329,6 +330,10 @@ class LiveReading:
     #: their draw from its ``dc_load`` meter (missing: ``load_power``), the one input
     #: for it. A name the plant does not meter raises.
     meters: Mapping[str, float | None] = field(default_factory=dict)
+    #: The reserve the plant reports keeping now, 0-1 (:attr:`Inputs.reserve_soc`), read
+    #: by a session opened to read it (``Engine.live_session(reserve=True)``): there None
+    #: is unknown, the ``reserve_soc`` cause. A session opened without it reads none.
+    reserve_soc: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,6 +389,30 @@ def _soc(value: float | None, tolerance: float) -> float | None:
     if value is None or not -tolerance <= value <= 1 + tolerance:
         return None  # NaN fails the comparison too
     return min(max(value, 0.0), 1.0)
+
+
+def _reserved(
+    config: EngineConfig, reserve: float | None, soc: float | None
+) -> tuple[EngineConfig, float | None]:
+    """``config`` with its plant keeping the reserve the plant reports
+    (:attr:`Inputs.reserve_soc`), where that is above the configured one: the battery's
+    floor for the whole run; and the SOC the run starts from.
+
+    A plant model's floor lies below its saturation, and a battery's measured SOC can
+    lie above saturation (the charge tapers there). A reserve the model cannot take as
+    it stands (at or above saturation) is the floor the model's own SOC noise
+    (``MODEL.soc``) below saturation, and the run starts no higher than that floor: the
+    battery offers nothing of what it holds below the reported reserve, so here it
+    offers nothing at all (toward the import, R-7)."""
+    storage = config.plant.storage
+    if reserve is None or storage is None or reserve <= storage.reserve_soc:
+        return config, soc
+    floor = min(reserve, storage.saturation_soc - MODEL.soc)
+    if floor <= storage.reserve_soc:
+        return config, soc
+    if soc is not None and floor < reserve:
+        soc = min(soc, floor)
+    return replace(config, plant=config.plant.with_reserve(floor)), soc
 
 
 #: PV per slot at its quantiles, None where a slot has none.
@@ -464,6 +493,9 @@ class _Resolved:
     load_source: str | None
     #: The battery's lots in force at the moment (None: none given).
     lots: Lots | None = None
+    #: The reserve the plant reports keeping at the moment (None: none given, or
+    #: unknown).
+    reserve: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,12 +611,12 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     has_pv, has_battery = plant.has_pv, plant.storage is not None
     if not has_pv and inputs.pv is not None:
         raise ValueError("the plant has no PV: pass no PV forecast")
-    measured = (inputs.soc, inputs.dispatch_as_modelled)
+    measured = (inputs.soc, inputs.dispatch_as_modelled, inputs.reserve_soc)
     if not has_battery and any(
         series is not None and any(s.value is not None for s in series.samples)
         for series in measured
     ):
-        raise ValueError("the plant has no battery: pass no SOC or dispatch")
+        raise ValueError("the plant has no battery: pass no SOC, dispatch or reserve")
     if inputs.prices is None:
         return _Unpriced(now, None)
     slot = config.slot
@@ -659,6 +691,8 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     soc_read = reading_at(inputs.soc, at)
     soc = _soc(soc_read.value, config.soc_tolerance)
     dispatch = reading_at(inputs.dispatch_as_modelled, at)
+    reserve_read = reading_at(inputs.reserve_soc, at)
+    reserve = _soc(reserve_read.value, config.soc_tolerance)
 
     def load_of(series: Series[Forecast[float]] | None) -> Composed[float] | None:
         if series is None:
@@ -685,6 +719,10 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
     if has_battery:
         states[Cause.BATTERY_SOC] = InputState(as_of=soc_read.as_of, usable=soc is not None)
         states[Cause.WORK_MODE] = InputState(as_of=dispatch.as_of, usable=dispatch.value is True)
+        if inputs.reserve_soc is not None:
+            states[Cause.RESERVE_SOC] = InputState(
+                as_of=reserve_read.as_of, usable=reserve is not None
+            )
     states[Cause.LOAD_FORECAST] = InputState(as_of=load_as_of, usable=load_known)
 
     unknown: tuple[float | None, ...] = (None,) * len(starts)
@@ -717,6 +755,7 @@ def _resolve_inputs(config: EngineConfig, inputs: Inputs, at: datetime) -> _Reso
         load_gap=load_gap,
         load_source=load.source if load is not None else None,
         lots=_lots_at(inputs, at) if has_battery else None,
+        reserve=reserve if has_battery else None,
     )
 
 
@@ -921,6 +960,9 @@ def _value_resolved(
         ):
             run = _run_model(replace(config, plant=plant.with_reserve(r.soc)), r)
             floor_raised = run is not None
+            if run is not None and run.model is not None:
+                # The plant to return to once the meters no longer show the hold.
+                run = replace(run, model=replace(run.model, released=plant))
         model_ran = run is not None
     else:
         model_ran = True
@@ -985,8 +1027,10 @@ class Engine:
         resolved = _resolve_inputs(self.config, inputs, at)
         if isinstance(resolved, _Unpriced):
             return _unpriced(resolved)
+        config, soc = _reserved(self.config, resolved.reserve, resolved.soc)
+        resolved = replace(resolved, soc=soc)
         return _value_resolved(
-            self.config, resolved, held=_held_now(self.config, inputs, resolved.now, resolved.soc)
+            config, resolved, held=_held_now(config, inputs, resolved.now, resolved.soc)
         )
 
     def live(
@@ -1003,8 +1047,9 @@ class Engine:
         valid until ``valid_until``: past it, ``issue`` is a cause and its prices still
         serve) run again from the meters, the house load and the SOC as measured
         (``inputs.meters``, ``inputs.measured_load``, ``inputs.soc``,
-        ``inputs.dispatch_as_modelled``); ``unpriced`` without a price for the slot under
-        way (no valuation, or none that prices it).
+        ``inputs.dispatch_as_modelled``), on the plant keeping the reserve it reports now
+        where it is given (``inputs.reserve_soc``; else the valuation's); ``unpriced``
+        without a price for the slot under way (no valuation, or none that prices it).
 
         A pure function of the series up to ``at``: one slot from ``at`` at measured PV
         and house load, each averaged over the series (``_live.smoothed``:
@@ -1026,10 +1071,11 @@ class Engine:
             raise TypeError(f"live takes Inputs, not {type(inputs).__name__}")
         return _live_value(self.config, inputs, at, valuation, valid_until, tuple(external))
 
-    def live_session(self) -> LiveSession:
+    def live_session(self, *, reserve: bool = False) -> LiveSession:
         """A live session, for a client that has readings one at a time rather than
-        series: it keeps them as series for :meth:`live`."""
-        return LiveSession(self.config)
+        series: it keeps them as series for :meth:`live`. ``reserve``: the client reads
+        the reserve the plant reports (:attr:`LiveReading.reserve_soc`)."""
+        return LiveSession(self.config, reserve=reserve)
 
 
 class LiveSession:
@@ -1037,9 +1083,11 @@ class LiveSession:
     sample held until the next, a missing value a gap. A reading earlier than the last
     (the wall clock stepped back) starts the series again."""
 
-    def __init__(self, config: EngineConfig) -> None:
+    def __init__(self, config: EngineConfig, *, reserve: bool = False) -> None:
         self._engine = Engine(config)
         self._window = config.smoothing_window
+        self._reads_reserve = reserve
+        self._reserve: list[Sample[float]] = []
         self._meters: dict[str, list[Sample[float]]] = {}
         self._load: list[Sample[float]] = []
         self._soc: list[Sample[float]] = []
@@ -1062,6 +1110,7 @@ class LiveSession:
             raise ValueError(f"not the plant's meters: {sorted(stray)}")
         if self._last is not None and now < self._last:
             self._meters, self._load, self._soc, self._dispatch = {}, [], [], []
+            self._reserve = []
         self._last = now
         begin = now - self._window
         for name in plant.meters:
@@ -1069,6 +1118,8 @@ class LiveSession:
         _keep(self._load, Sample(now, reading.load_kw), begin)
         _keep(self._soc, Sample(now, reading.soc), begin)
         _keep(self._dispatch, Sample(now, reading.dispatch_as_modelled), begin)
+        if self._reads_reserve:
+            _keep(self._reserve, Sample(now, reading.reserve_soc), begin)
         has_battery = plant.storage is not None
         inputs = Inputs(
             prices=None,
@@ -1078,6 +1129,9 @@ class LiveSession:
             else None,
             meters={name: Series(tuple(kept), now) for name, kept in self._meters.items()},
             measured_load=Series(tuple(self._load), now),
+            reserve_soc=Series(tuple(self._reserve), now)
+            if self._reads_reserve and (has_battery or reading.reserve_soc is not None)
+            else None,
         )
         return self._engine.live(
             inputs, at=now, valuation=valuation, valid_until=valid_until, external=reading.external
@@ -1117,9 +1171,17 @@ def _live_value(
     if stray:
         raise ValueError(f"not the plant's meters: {sorted(stray)}")
     per_array = plant.pv_per_array or (valuation is not None and _per_array(valuation))
-    if not has_battery and (inputs.soc is not None or inputs.dispatch_as_modelled is not None):
-        raise ValueError("the plant has no battery: read no SOC or work mode")
+    if not has_battery and (
+        inputs.soc is not None
+        or inputs.dispatch_as_modelled is not None
+        or inputs.reserve_soc is not None
+    ):
+        raise ValueError("the plant has no battery: read no SOC, work mode or reserve")
     soc = _soc(reading_at(inputs.soc, now).value, config.soc_tolerance)
+    reserve = _soc(reading_at(inputs.reserve_soc, now).value, config.soc_tolerance)
+    reserve_given = has_battery and inputs.reserve_soc is not None
+    config, soc = _reserved(config, reserve, soc)
+    plant = config.plant
     dispatch = reading_at(inputs.dispatch_as_modelled, now).value
     tau = config.smoothing
     read, meters = _meters_at(config, inputs, now)
@@ -1167,6 +1229,8 @@ def _live_value(
             causes.append(cause)
     if has_battery and dispatch is not True:
         causes.append(Cause.WORK_MODE)  # not the modelled dispatch, or unknown
+    if reserve_given and reserve is None:
+        causes.append(Cause.RESERVE_SOC)  # the battery may hold back anything
     runs = [read[name] for name in (*pv_names, *dc_names)] + [load_read]
     warm = all(run.warm for run in runs)
     # The warm-up since the client began reading, not interrupted: the one warm-up whose
@@ -1190,6 +1254,13 @@ def _live_value(
     elif valuation.model is None:
         causes.append(Cause.PLANT_MODEL)
 
+    # The valuation's price stands through the first warm-up only on the floor it ran on:
+    # a reserve reported now that differs from it is a plant the valuation did not price.
+    if reserve_given and valuation.model is not None:
+        ran_on = (valuation.model.released or valuation.model.plant).storage
+        now_on = plant.storage
+        if ran_on is None or now_on is None or ran_on.reserve_soc != now_on.reserve_soc:
+            first_warm_up = False
     if (
         causes == [Cause.SMOOTHING]
         and not external
@@ -1246,10 +1317,14 @@ def _live_value(
             external=external,
         )
     # The valuation took a floor the meters showed (``battery_reserve``): kept while they
-    # still show the plant holding the battery, the configured plant's once they do not.
+    # still show the plant holding the battery; once they do not, the plant keeping the
+    # reserve reported now, else the one the valuation ran on before the hold.
     floor_held = Cause.BATTERY_RESERVE in valuation.degraded
     if floor_held and _held_now(config, inputs, now, soc) is None:
-        model, floor_held = replace(model, plant=config.plant), False
+        released = config.plant if reserve_given else (model.released or config.plant)
+        model, floor_held = replace(model, plant=released), False
+    elif not floor_held and reserve_given:
+        model = replace(model, plant=config.plant)  # the reserve the plant reports now
     revalued = revalue(
         model,
         index,

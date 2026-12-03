@@ -4,7 +4,8 @@ library's method, ``microgrid.engine.analysis.ground_truth``).
     uv run microgrid check-plant --data DIR --from 2026-10-21 --to 2026-10-27
 
 Feeds the plant model what the meters recorded (metered PV, the load the plant served,
-the metered SOC at the start), from each local midnight for the day and from each hour
+the metered SOC at the start, and the reserve the plant reported keeping where the
+dataset records one), from each local midnight for the day and from each hour
 over 48 h, and prints the model against the meters: each day, then over the days the
 telemetry left no gap, each measure's bias and error, the SOC's error by hours ahead,
 and how often the first event agreed. The days are local, ``--to`` included.
@@ -21,9 +22,10 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from microgrid.cli.history import Bindings, History, read_recording
+from microgrid.engine import SOC_TOLERANCE
 from microgrid.engine.analysis import ground_truth as lgt
 from microgrid.engine.analysis.scoring import BUCKETS, bucket_label
-from microgrid.engine.extend import PlantModel, SlotFlow
+from microgrid.engine.extend import SlotFlow
 from microgrid.engine.series import SLOT
 from microgrid.plant import Plant
 
@@ -34,10 +36,13 @@ __all__ = [
 ]
 
 
-def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
+def plant_model(
+    plant: Plant, step: timedelta = SLOT, *, after: SlotFlow | None = None
+) -> lgt.Projector:
     """The ground truth's one call into a plant model: the port's ``project``, on the
-    plant behind it, over whole slots of ``step``."""
-    model: PlantModel = plant
+    plant behind it, over whole slots of ``step``; going on from its own slot ``after``
+    where given (its hold sessions and a stopped export window carried,
+    ``Plant.project``)."""
 
     def project(
         starts: Sequence[datetime],
@@ -50,8 +55,15 @@ def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
         held_at_start: bool | None = None,
     ) -> tuple[SlotFlow, ...]:
         if dc_load is None:
-            return model.project(starts, [step] * len(starts), pv, load, soc)
-        return model.project(
+            return plant.project(
+                starts,
+                [step] * len(starts),
+                pv,
+                load,
+                soc,
+                after=after,
+            )
+        return plant.project(
             starts,
             [step] * len(starts),
             pv,
@@ -59,6 +71,7 @@ def plant_model(plant: Plant, step: timedelta = SLOT) -> lgt.Projector:
             soc,
             dc_load_kw=dc_load,
             held_at_start=held_at_start,
+            after=after,
         )
 
     return project
@@ -142,10 +155,16 @@ def _report(found: lgt.Projection, bindings: Bindings, first: date, last: date) 
 
 
 async def run(
-    args: argparse.Namespace, bindings: Bindings, history: History, *, step: timedelta = SLOT
+    args: argparse.Namespace,
+    bindings: Bindings,
+    history: History,
+    *,
+    step: timedelta = SLOT,
+    soc_tolerance: float = SOC_TOLERANCE,
 ) -> int:
     """The plant model against the meters over ``--from`` to ``--to``, on slots of
-    ``step`` (``EngineConfig.slot``), printed."""
+    ``step`` (``EngineConfig.slot``), a reported reserve read within ``soc_tolerance``
+    (``EngineConfig.soc_tolerance``), printed."""
     first, last = args.first, args.last
     if first > last:
         raise SystemExit(f"--from ({first}) is after --to ({last})")
@@ -166,6 +185,10 @@ async def run(
         tz=bindings.timezone,
         labels={},
         dc_draws=draws,
+        # The plant keeping the reserve it reported (``PlantModel.with_reserve``), going
+        # on from the model's own slot.
+        keeping=lambda floor, after: plant_model(plant.with_reserve(floor), step, after=after),
+        soc_tolerance=soc_tolerance,
     )
     _report(found, bindings, first, last)
     return 0

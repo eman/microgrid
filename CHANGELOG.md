@@ -4,6 +4,41 @@ Each user-visible change, under the release it ships in.
 
 ## [Unreleased]
 
+### Added
+
+- The reserve the plant reports keeping, as an input: `Inputs.reserve_soc`, the SOC
+  the plant will not discharge below now (its backup reserve, which a plant may raise
+  itself in winter, when PV cannot fill the battery). Where it is above the plant
+  file's `reserve_soc`, it is the battery's floor for the whole run: the battery offers
+  only what it holds above it, and PV the house does not use still charges it. Given
+  and unknown, the valuation falls back, naming the new cause `reserve_soc` (R-7); not
+  given, nothing changes. The `microgrid` command reads it from `[measured] reserve`
+  in a `sources/1` file (`now`, `fetch`) and from a dataset's `reserve_soc` entry
+  (`value`, `live`, `replay`, `check-plant`); `check-plant` runs the model on it from
+  where it was reported on, and both it and `replay` read the meters' battery held at
+  it as empty, so a raised reserve is no longer scored as the model's error. The
+  scoring takes it as `reserve` (`price_flows`, `importing`, `realise`, `price_hour`,
+  `observed_regime`, `routing_class`; `scoring.reserve_floors`, read as the engine
+  reads it by `scoring.reported_reserve` within `SOC_TOLERANCE`, now public), the
+  ground truth as `Recording.reserve_soc`, a `keeping` projector and `soc_tolerance`,
+  and the readers as `Bindings.reserve` (`ReserveSetting`, read no further than the
+  entry is known) and `Recorded.reserve`. Past a reserve change the model goes on from
+  its own slot, projected as far as its dispatch reads ahead (`Plant.reads_ahead_to`),
+  so a reserve reported later changes nothing before it: `Plant.project(after=...)`
+  carries that slot's hold rules' sessions (`SlotDispatch.hold_sessions`) and an export
+  window it stopped (`SlotDispatch.export_stopped_until`). The Home Assistant integration from the measured
+  form's new "Battery reserve the plant keeps" entity, which publishes a new
+  valuation within the minute when the reserve changes. A `LiveSession` reads it from
+  `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.
+  The integration's battery floor sensor draws down to the reported reserve too, and
+  is unknown while it cannot be read. `Plant.with_reserve` keeps grid-charge windows
+  and hold rules at or below the new floor (it dropped them): they never act on a
+  battery at or above it, and still act on one that starts below a reported reserve.
+  A `PlantConfig` made in code may therefore have them; a plant file is still refused
+  them. All additive: `sources/1`,
+  `dataset/1`, `valuation/2` (a new cause), `engine-api/6` and `pricing/1.4` are
+  unchanged.
+
 ## [0.2.0] - 2026-11-16
 
 ### Fixed

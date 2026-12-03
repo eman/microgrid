@@ -42,7 +42,16 @@ from microgrid._checks import require_utc
 from microgrid.plant._battery import Battery
 from microgrid.plant._config import Inverter, PlantConfig, PlantConfigError
 from microgrid.plant._meters import Metered, flows_of, split_paths
-from microgrid.plant._paths import _EPS, Paths, PathStorage, _spans, paths_of, project_paths
+from microgrid.plant._paths import (
+    _EPS,
+    Paths,
+    PathStorage,
+    _cover_end,
+    _in_window,
+    _spans,
+    paths_of,
+    project_paths,
+)
 from microgrid.plant.flows import Flows, MeterReading, PvKw, SlotDispatch, SlotFlow
 
 
@@ -146,6 +155,21 @@ class Plant:
             len(arrays) <= 1 or not capped or all(a.dc_rating_kw is not None for a in arrays),
         )
 
+    def reads_ahead_to(self, start: datetime) -> datetime:
+        """How far a projection's dispatch in the slot from ``start`` reads ahead: in a
+        grid-charge window, to its cover period's end (``cover_until``) or the window's
+        end, as it weighs PV and room still to come; else ``start`` itself. Projected to
+        the latest reach of its slots, a run's slots have the flows a longer projection
+        gives them."""
+        require_utc(start)
+        paths = self._paths
+        found = _in_window(paths, start) if paths is not None else None
+        if paths is None or found is None:
+            return start
+        window, window_end = found
+        cover_end = _cover_end(paths, window, window_end)
+        return window_end if cover_end is None else max(window_end, cover_end)
+
     def with_reserve(self, soc: float) -> Plant:
         part = self.config.battery
         if part is None:
@@ -156,17 +180,16 @@ class Plant:
                 f"{part.battery.reserve_soc} to below saturation"
             )
         battery = replace(part.battery, reserve_soc=soc)
-        # The rules the floor bounds: a grid-charge window to a target at or below it,
-        # or a hold rule for sessions starting below it, can no longer act; an export
-        # window stops at it.
+        # An export window stops at the floor. A grid-charge window, or a hold rule, at
+        # or below it is kept: it never acts on a battery at or above the floor, and
+        # still acts on one that starts below it (a reserve the plant reports above
+        # its SOC: the grid still charges it to the window's target).
         dispatch = self.config.dispatch
         dispatch = replace(
             dispatch,
-            grid_charge=tuple(w for w in dispatch.grid_charge if w.target_soc > soc),
             export_windows=tuple(
                 replace(w, floor_soc=max(w.floor_soc, soc)) for w in dispatch.export_windows
             ),
-            hold_rules=tuple(r for r in dispatch.hold_rules if r.start_below_soc > soc),
         )
         return Plant(
             replace(self.config, battery=replace(part, battery=battery), dispatch=dispatch)
@@ -285,7 +308,13 @@ class Plant:
         dc_load_kw: Sequence[float] | None = None,
         held_at_start: bool | None = None,
         stop: Callable[[int, SlotFlow], bool] | None = None,
+        after: SlotFlow | None = None,
     ) -> tuple[SlotFlow, ...]:
+        """The port's :meth:`~microgrid.plant.PlantModel.project`; and where a projection
+        goes on from a slot of its own (``after``, the slot before ``starts``), it
+        carries what that slot's dispatch was in: its hold rules' sessions
+        (``SlotDispatch.hold_sessions``, in place of ``held_at_start``) and a
+        battery-export window it stopped (``SlotDispatch.export_stopped_until``)."""
         if dc_load_kw is not None and not self.has_dc_loads and any(kw != 0 for kw in dc_load_kw):
             raise ValueError("the plant has no DC-bus load: its DC-bus load is 0")
         if not self.config.pv:
@@ -309,6 +338,7 @@ class Plant:
                 dc_load_kw=dc_load_kw,
                 held_at_start=held_at_start,
                 stop=stop,
+                after=after,
             )
         return _without_battery(self.config, starts, durations, self._total(pv_kw), load_kw, stop)
 

@@ -50,6 +50,7 @@
         "description": "The entities the plant's meters read. Where the Energy dashboard names power sensors, they are proposed. Each meter's sign is checked against what the recorder kept.",
         "data": {
           "soc": "Battery state of charge",
+          "reserve": "Battery reserve the plant keeps",
           "house": "House load",
           "dispatch": "Plant mode entity",
           "modelled_modes": "Modes that run as modelled (comma separated)",
@@ -66,6 +67,7 @@
         },
         "data_description": {
           "house": "The load the plant serves, as it meters it: the live value's.",
+          "reserve": "An entity whose state is the SOC the plant will not discharge below now (its backup reserve), in the SOC's unit. Above the plant file's reserve, it is the battery's floor. Without one, the plant file's reserve alone.",
           "dispatch": "An entity whose state is the plant's mode. Without one, set whether the plant always runs as modelled.",
           "heartbeat": "An entity that reports every few seconds; without one, the house load stands for it.",
           "import_price": "The import price in force, as the recorder keeps it, for the battery's lots; with the export price, or neither (then the integration's own price sensors).",
@@ -276,6 +278,7 @@
         "description": "The entities the plant's meters read. Where the Energy dashboard names power sensors, they are proposed. Each meter's sign is checked against what the recorder kept.",
         "data": {
           "soc": "Battery state of charge",
+          "reserve": "Battery reserve the plant keeps",
           "house": "House load",
           "dispatch": "Plant mode entity",
           "modelled_modes": "Modes that run as modelled (comma separated)",
@@ -292,6 +295,7 @@
         },
         "data_description": {
           "house": "The load the plant serves, as it meters it: the live value's.",
+          "reserve": "An entity whose state is the SOC the plant will not discharge below now (its backup reserve), in the SOC's unit. Above the plant file's reserve, it is the battery's floor. Without one, the plant file's reserve alone.",
           "dispatch": "An entity whose state is the plant's mode. Without one, set whether the plant always runs as modelled.",
           "heartbeat": "An entity that reports every few seconds; without one, the house load stands for it.",
           "import_price": "The import price in force, as the recorder keeps it, for the battery's lots; with the export price, or neither (then the integration's own price sensors).",

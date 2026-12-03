@@ -19,6 +19,7 @@ from microgrid.cli.dataset import (
     LOAD_FORECAST,
     PRICES,
     PV_FORECAST,
+    RESERVE,
     SOC,
     Dataset,
     DatasetError,
@@ -57,6 +58,10 @@ def inputs(dataset: Dataset, *, has_dc_loads: bool = False) -> Inputs:
     quantity's (no unit is a fraction for the SOC, and none at all for a forecast)."""
     read = _values(dataset, SOC, "number")
     soc = None if read is None else _normalised(SOC, cast("Series[float]", read), "fraction")
+    held = _values(dataset, RESERVE, "number")
+    reserve = (
+        None if held is None else _normalised(RESERVE, cast("Series[float]", held), "fraction")
+    )
     arrays = sorted(n for n in dataset.entries if n.startswith(f"{PV_FORECAST}."))
     if arrays and PV_FORECAST in dataset.entries:
         raise DatasetError(f"{PV_FORECAST}: for the site or per array, not both")
@@ -76,6 +81,7 @@ def inputs(dataset: Dataset, *, has_dc_loads: bool = False) -> Inputs:
         ),
         soc=soc,
         dispatch_as_modelled=cast("Series[bool] | None", _values(dataset, BATTERY_FIRST, "bool")),
+        reserve_soc=reserve,
     )
 
 

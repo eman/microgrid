@@ -299,7 +299,11 @@ async def _check_plant(args: argparse.Namespace) -> int:
     dataset = with_recorded_prices(read_dataset(args.data))
     bindings = dataset_bindings(setup, dataset, limits=_limits(args, dataset))
     return await check_plant.run(
-        args, bindings, DatasetHistory(dataset), step=setup.engine.config.slot
+        args,
+        bindings,
+        DatasetHistory(dataset),
+        step=setup.engine.config.slot,
+        soc_tolerance=setup.engine.config.soc_tolerance,
     )
 
 

@@ -302,3 +302,37 @@ async def test_a_battery_the_plant_holds_is_not_offered(
     valuation = coordinator.last_valuation
     assert valuation.kind == "stored_value_v1"
     assert "battery_reserve" in valuation.degraded
+
+
+async def test_the_reserve_the_plant_reports_is_the_batterys_floor(
+    hass: HomeAssistant, frozen: FrozenDateTimeFactory
+) -> None:
+    """A reserve entity configured: the valuation runs on the plant keeping it, so the
+    battery at 45 % with 40 % reported offers only what lies above 40 %; the entity
+    unavailable, the valuation falls back and names ``reserve_soc``."""
+    await hass.config.async_update(time_zone="Europe/Berlin")
+    set_sources(hass, soc="45")
+    hass.states.async_set("number.backup_soc", "40", {"unit_of_measurement": "%"})
+    found = entry()
+    measured = dict(found.options[CONF_MEASURED], reserve="number.backup_soc")
+    found = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home",
+        data=dict(found.data),
+        options={**found.options, CONF_MEASURED: measured},
+    )
+    await setup(hass, found)
+    coordinator = found.runtime_data
+    valuation = coordinator.last_valuation
+    assert valuation.kind == "stored_value_v1"
+    assert valuation.inputs["reserve_soc"].usable
+    assert valuation.model is not None
+    lowest = min(flow.soc_end for trace in valuation.model.flows for flow in trace if flow.soc_end)
+    assert lowest >= 0.4 - 1e-9
+
+    hass.states.async_set("number.backup_soc", "unavailable", {})
+    await hass.async_block_till_done()
+    await coordinator.async_refresh()
+    fallen = coordinator.last_valuation
+    assert fallen.kind == "fallback_import"
+    assert "reserve_soc" in fallen.degraded

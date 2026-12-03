@@ -9,8 +9,9 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from microgrid.cli.dataset import write_dataset
+from microgrid.cli.dataset import read_dataset, write_dataset
 from microgrid.cli.history import Limits
+from microgrid.cli.inputs import inputs as dataset_inputs
 from microgrid.cli.main import main
 from microgrid.cli.offline import load_setup
 from microgrid.cli.sources.config import (
@@ -257,6 +258,16 @@ STATES: dict[str, dict[str, Any]] = {
         "last_changed": "2026-10-22T09:58:00+00:00",
         "attributes": {"unit_of_measurement": "%"},
     },
+    "sensor.backup_soc": {
+        "state": "40",
+        "last_changed": "2026-10-22T06:00:00+00:00",
+        "attributes": {"unit_of_measurement": "%"},
+    },
+    "sensor.backup_gone": {
+        "state": "unavailable",
+        "last_changed": "2026-10-22T09:00:00+00:00",
+        "attributes": {},
+    },
     "sensor.grid_power": {"state": "1.0", "attributes": {"unit_of_measurement": "kW"}},
     "sensor.house": {"state": "0.5", "attributes": {"unit_of_measurement": "kW"}},
     "sensor.pv": {"state": "1.0", "attributes": {"unit_of_measurement": "kW"}},
@@ -344,6 +355,64 @@ dispatch_as_modelled = true
     saved = tmp_path / "saved"
     write_dataset(saved, read.entries)
     (saved / "plant.toml").write_bytes((tmp_path / "plant.toml").read_bytes())
+    assert main(["value", "--data", str(saved), "--at", NOW.isoformat()]) == 0
+
+
+@pytest.mark.parametrize(
+    ("entity", "value"), [("sensor.backup_soc", 0.4), ("sensor.backup_gone", None)]
+)
+def test_now_reads_the_reserve_the_plant_reports(
+    tmp_path: Path, entity: str, value: float | None
+) -> None:
+    """The reserve is read as the SOC is, in its entity's unit; one that cannot be read
+    is a problem and is given as unknown, never left out (the configured reserve would
+    then stand: R-7)."""
+    path = _write(
+        tmp_path,
+        f"""schema = "sources/1"
+plant = "plant.toml"
+[home_assistant]
+url = "https://ha.example"
+[prices]
+from = "entity"
+entity = "sensor.rates"
+attribute = "rates"
+keys = {{ import = "buy", export = "sell" }}
+[load_forecast]
+from = "emhass"
+[measured]
+from = "home_assistant"
+soc = "sensor.battery_soc"
+reserve = "{entity}"
+dispatch_as_modelled = true
+""",
+    )
+    sources = read_sources(path)
+    assert sources.measured is not None and sources.measured.reserve == entity
+    setup = load_setup(tmp_path, sources.plant, sources.engine)
+
+    async def run() -> Any:
+        async with _client() as client:
+            return await read_now(sources, setup.plant, setup.engine.config, NOW, client=client)
+
+    read = asyncio.run(run())
+    reserve = read.inputs.reserve_soc
+    assert reserve is not None
+    if value is None:
+        assert reserve.samples[-1].value is None
+        assert entity in read.problems["reserve"]
+        assert "reserve" not in read.sources  # a problem, not a source read
+        valuation = setup.engine.value(read.inputs, at=NOW)
+        assert "reserve_soc" in valuation.degraded
+        return
+    assert reserve.samples[-1].value == pytest.approx(value)
+    assert read.sources["reserve"] == "home_assistant"
+    # Saved, it reads back as the dataset's reserve.
+    saved = tmp_path / "saved"
+    write_dataset(saved, read.entries)
+    (saved / "plant.toml").write_bytes((tmp_path / "plant.toml").read_bytes())
+    again = dataset_inputs(read_dataset(saved), has_dc_loads=False).reserve_soc
+    assert again is not None and again.samples[-1].value == pytest.approx(value)
     assert main(["value", "--data", str(saved), "--at", NOW.isoformat()]) == 0
 
 

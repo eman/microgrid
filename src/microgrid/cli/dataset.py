@@ -22,12 +22,12 @@ is never used as the engine's.
 **The names** a dataset gives its entries are conventional.
 :func:`microgrid.cli.inputs.inputs` reads the engine's inputs: :data:`PRICES`,
 :data:`PV_FORECAST` (or ``pv_forecast.<array>``, one per array, for a plant that takes
-PV per array), :data:`LOAD_FORECAST`, :data:`DC_LOAD_FORECAST`, :data:`SOC` and
-:data:`BATTERY_FIRST`. The rest are what was metered, for the commands that score
-against it: the plant's meters by the plant's names (``pv``, ``grid``, ``battery``,
-``dc_load``), :data:`HOUSE`, the house meter, and :data:`HEARTBEAT`, a series whose
-samples prove the telemetry path alive. A name is letters, digits, ``_``, ``-`` and
-``.``: each entry's file stays in the directory.
+PV per array), :data:`LOAD_FORECAST`, :data:`DC_LOAD_FORECAST`, :data:`SOC`,
+:data:`BATTERY_FIRST` and :data:`RESERVE`. The rest are what was metered, for the
+commands that score against it: the plant's meters by the plant's names (``pv``,
+``grid``, ``battery``, ``dc_load``), :data:`HOUSE`, the house meter, and
+:data:`HEARTBEAT`, a series whose samples prove the telemetry path alive. A name is
+letters, digits, ``_``, ``-`` and ``.``: each entry's file stays in the directory.
 """
 
 from __future__ import annotations
@@ -68,6 +68,7 @@ __all__ = [
     "MANIFEST",
     "PRICES",
     "PV_FORECAST",
+    "RESERVE",
     "SOC",
     "Dataset",
     "DatasetError",
@@ -88,6 +89,8 @@ LOAD_FORECAST: Final = "load_forecast"
 DC_LOAD_FORECAST: Final = "dc_load_forecast"
 SOC: Final = "soc"
 BATTERY_FIRST: Final = "battery_first"
+#: The reserve the plant reports keeping, as its SOC is (the engine's ``reserve_soc``).
+RESERVE: Final = "reserve_soc"
 HOUSE: Final = "house"
 HEARTBEAT: Final = "heartbeat"
 #: The import and export prices in force, as recorded (TariffKit's price sensors' history):

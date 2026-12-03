@@ -59,6 +59,17 @@ def test_a_valuation_is_published_on_a_new_basis_or_its_timer() -> None:
         IssuePolicy(refresh=timedelta(minutes=40))
 
 
+def test_a_new_reserve_is_a_new_basis() -> None:
+    """The plant raising its reserve (ahead of a storm, say) is published within the
+    minute, not at the next refresh."""
+    policy = IssuePolicy()
+    held = Basis(pv_issued_at=T0, prices={T0: (0.3, 0.05)}, load_issued_at=T0, reserve=0.4)
+    last = LastIssue(T0, T0 + policy.valid_for, held, OK)
+    assert decide(policy, T0 + 2 * MINUTE, last, held, OK) is None
+    raised = Basis(pv_issued_at=T0, prices={T0: (0.3, 0.05)}, load_issued_at=T0, reserve=0.6)
+    assert decide(policy, T0 + 2 * MINUTE, last, raised, OK) is Reason.FORECAST_BASIS
+
+
 def test_measured_states_become_series_in_the_engines_units() -> None:
     measured = Measured(
         soc="sensor.soc",
@@ -87,6 +98,17 @@ def test_measured_states_become_series_in_the_engines_units() -> None:
     always = Telemetry(Measured(soc="sensor.soc", dispatch_as_modelled=True), {})
     found = always.dispatch_series(now)
     assert found is not None and found.samples[0].value is True
+    assert always.reserve_series(now) is None  # none configured
+
+
+def test_the_reserve_is_a_fraction_and_unknown_until_it_reports() -> None:
+    telemetry = Telemetry(Measured(soc="sensor.soc", reserve="number.backup_soc"), {})
+    waiting = telemetry.reserve_series(T0)
+    assert waiting is not None and waiting.samples == ()  # configured, not yet reported
+    telemetry.add("number.backup_soc", ("40", "%", T0))
+    telemetry.add("number.backup_soc", ("unavailable", None, T0 + MINUTE))
+    found = telemetry.reserve_series(T0 + 2 * MINUTE)
+    assert found is not None and [s.value for s in found.samples] == [0.4, None]
 
 
 async def test_the_tracker_keeps_the_lots_the_offline_ledger_gives() -> None:
@@ -172,3 +194,42 @@ async def test_a_recorded_price_is_read_per_kwh(
     assert [s.value for s in plain.samples] == [0.3]
     with pytest.raises(LotsError, match=r"sensor\.bad"):
         await run_in_recorder(hass, read("sensor.bad"))
+
+
+def test_the_battery_floor_draws_only_above_the_reserve_the_plant_reports() -> None:
+    """The floor sensor prices the next kWh drawn down to the reserve the plant reports:
+    with the battery holding 5 kWh of 12 (42 %) and 45 % reported, nothing is drawable;
+    with none reported it is the lots' cost; unreadable, it is unknown."""
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from custom_components.microgrid.sensor import _floor
+    from homeassistant.util import dt as dt_util
+
+    from microgrid.engine import EngineConfig
+    from microgrid.engine.ledger import Amount, Lots, Source
+    from microgrid.plant import Plant
+    from microgrid.plant.examples import example_plant
+
+    plant = Plant(example_plant("ac_coupled_hybrid", ZoneInfo("Europe/Berlin")))
+    now = dt_util.utcnow()
+    lots = Lots(now, {Source.PV: Amount(5.0, 2.0)}, Amount())
+    snapshot = SimpleNamespace(lots=lots)
+
+    def floor(reserve: str | None) -> float | None:
+        measured = Measured(soc="sensor.soc", reserve="number.backup" if reserve else None)
+        telemetry = Telemetry(measured, {})
+        if reserve is not None:
+            telemetry.add("number.backup", (reserve, "%", now - MINUTE))
+        coordinator = SimpleNamespace(
+            setup=SimpleNamespace(plant=plant, engine=EngineConfig(plant=plant)),
+            telemetry=telemetry,
+            vouched_until=lambda at: at,
+        )
+        return _floor(snapshot, coordinator)  # type: ignore[arg-type]
+
+    assert floor(None) is not None
+    assert floor("10") == floor(None)
+    assert floor("45") is None
+    assert floor("100") is None
+    assert floor("unavailable") is None

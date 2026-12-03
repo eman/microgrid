@@ -486,6 +486,9 @@ def measured_schema(plant: Plant, current: Mapping[str, Any]) -> vol.Schema:
         )
     schema[optional("house", current.get("house"))] = power
     if plant.storage is not None:
+        schema[optional("reserve", current.get("reserve"))] = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["sensor", "number", "input_number"])
+        )
         schema[optional("dispatch", current.get("dispatch"))] = selector.EntitySelector()
         schema[optional("modelled_modes", ", ".join(current.get("modelled_modes", [])) or None)] = (
             selector.TextSelector()
@@ -522,7 +525,7 @@ def measured_from_form(
         if form.get(key):
             section[key] = form[key]
     if plant.storage is not None:
-        for key in ("import_price", "export_price"):
+        for key in ("import_price", "export_price", "reserve"):
             if form.get(key):
                 section[key] = form[key]
         if form.get("soc_unit") == _SOC_FRACTION:
