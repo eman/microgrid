@@ -10,6 +10,7 @@ compares its projection with the meters.
 A dataset with, for the days to check, the plant's `pv`, `grid` and `battery` meters, the
 SOC, the [house load](../concepts/inputs.md#house-load) and the prices (recorded, or
 the price forecasts'), and optionally a [heartbeat](../concepts/inputs.md#heartbeat)
+and the [reserve](../concepts/inputs.md#reserve) the plant reported keeping
 ([Inputs](../concepts/inputs.md#which-command-needs-which)). The plant needs PV and a
 battery: the command reads both meters, and without a battery there is nothing to
 project.
@@ -20,7 +21,14 @@ project.
 uv run microgrid check-plant --data examples/dataset --from 2026-10-21 --to 2026-10-26
 ```
 
-The days are local, `--to` included. It runs the model two ways:
+The days are local, `--to` included. Where the dataset records the reserve the plant
+reported, the model runs on it as it runs on the metered PV: above the plant file's
+`reserve_soc`, it is the battery's floor from where it was reported on, and the meters'
+battery held there is empty, as the model's is. A slot whose reserve is unknown is a
+telemetry gap. Without it, a plant that held a raised reserve shows that hold as the
+model's error.
+
+It runs the model two ways:
 
 - **From each local midnight, for the day**: the day's import and export, how far the
   SOC strays, and when the battery tops up, first fills and first runs empty.

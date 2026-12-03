@@ -22,6 +22,7 @@ from microgrid.engine.analysis.scoring import (
     observed_regime,
     price_hour,
     realise,
+    reserve_floors,
     route_hour,
     served_load,
     storage_of,
@@ -498,3 +499,43 @@ def test_the_checks_take_a_plant_with_a_battery() -> None:
     without = Plant(replace(config_of(EXAMPLE_PLANT), battery=None))
     with pytest.raises(ValueError, match="a plant with a battery"):
         storage_of(without)
+
+
+def test_a_reported_reserve_is_the_floor_below_saturation() -> None:
+    top = STORAGE.saturation_soc - MODEL.soc
+    assert reserve_floors(STORAGE, [None, 0.05, 0.65, 1.0]) == [None, 0.1, 0.65, top]
+
+
+def test_a_battery_held_at_a_reported_reserve_is_empty_to_the_rule() -> None:
+    """The plant holds 65 %: a kWh the battery gave before it is imported where it
+    holds, as at any empty. On the configured reserve the rule took the held battery for
+    one that would serve, and found no empty."""
+    flows: list[SlotFlow | None] = [
+        _flow(0, 0.80, 0.75, battery_to_load=1.0),
+        _flow(1, 0.75, 0.65, battery_to_load=2.0),
+        _flow(2, 0.65, 0.65, grid_to_load=1.0),  # held: the house imports
+        _flow(3, 0.65, 0.65),  # idle at the reserve: a kWh more is the grid's
+        _flow(4, 0.65, 0.65, grid_to_load=1.0),
+    ]
+    n = len(flows)
+    at = [T0 + i * SLOT for i in range(n)]
+    prices = [0.30] * 2 + [IMPORT] * (n - 2)
+    blind = realise(STORAGE, flows, prices, [EXPORT] * n, step=SLOT)
+    assert blind.event.get(at[0], (None,))[0] is not Event.EMPTY
+    assert blind.regime[at[3]] is Regime.BATTERY
+    held = realise(STORAGE, flows, prices, [EXPORT] * n, step=SLOT, reserve=[0.65] * n)
+    assert held.event[at[0]] == (Event.EMPTY, at[2])
+    assert held.price[at[0]] < IMPORT  # bought back at the cheapest import before it
+    assert held.regime[at[3]] is Regime.IMPORT
+    idle = flows[3]
+    assert idle is not None and observed_regime(STORAGE, idle, reserve=0.65) is Regime.IMPORT
+    # An unknown reserve: a slot the meters did not see.
+    unknown: list[float | None] = [0.65] * n
+    unknown[2] = None
+    gap = realise(STORAGE, flows, prices, [EXPORT] * n, step=SLOT, reserve=unknown)
+    assert at[0] not in gap.price and at[2] not in gap.regime
+    with pytest.raises(ValueError, match="one reserve per slot"):
+        realise(STORAGE, flows, prices, [EXPORT] * n, step=SLOT, reserve=[0.65])
+    known = [flow for flow in flows if flow is not None]
+    with pytest.raises(ValueError, match="one reserve per flow"):
+        price_flows(STORAGE, known, prices, [EXPORT] * n, 144, reserve=[0.65])

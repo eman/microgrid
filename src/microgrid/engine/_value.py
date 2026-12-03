@@ -493,21 +493,30 @@ def _spill_value(flow: SlotFlow, p_export: float) -> float:
     return flow.pv_export * p_export / spilled
 
 
-def importing(storage: Storage | None, flow: SlotFlow, noise: Noise = MODEL) -> bool:
+def importing(
+    storage: Storage | None,
+    flow: SlotFlow,
+    noise: Noise = MODEL,
+    *,
+    reserve: float | None = None,
+) -> bool:
     """The house imports in the slot: the battery could not, or would not, serve it.
 
     Whether the battery could carry the import is the plant model's answer
     (``storage.can_serve``). The test is on power, so a slot part way through is
     judged as a whole one would be. Without a battery (``storage``
     None), any import above the floor is the house's: there is no regulation.
+    ``reserve``: the battery's floor in the slot where the plant kept one above
+    ``storage``'s (a reserve it reported); None: ``storage``'s.
     """
     if flow.grid_to_load <= noise.short_kw:
         return False
     if storage is None:
         return True
+    floor = storage.reserve_soc if reserve is None else reserve
     regulating = (
         flow.grid_to_load <= noise.regulation_kw
-        and _soc_end(flow) > storage.reserve_soc + noise.soc
+        and _soc_end(flow) > floor + noise.soc
         and storage.can_serve(flow, flow.grid_to_load)
     )
     return not regulating
@@ -548,8 +557,13 @@ def price_flows(
     noise: Noise = MODEL,
     import_limit_kw: float | None = None,
     stored_cost: Sequence[float | None] | None = None,
+    reserve: Sequence[float] | None = None,
 ) -> FlowPrices:
     """The rule (module docstring) over ``flows``: a scenario's, or what was metered.
+
+    ``reserve``: per slot, the battery's floor where the plant kept one above
+    ``storage``'s (over metered flows, the reserve it reported then), at which it is
+    empty to the rule; None: ``storage``'s throughout.
 
     ``stored_cost``: what a stored kWh is worth in each slot, the running average cost of
     what the battery holds then (``ledger.project_average``), per stored kWh; where given
@@ -565,16 +579,22 @@ def price_flows(
     count = len(flows)
     if not len(p_import) == len(p_export) == count:
         raise ValueError("one price pair per flow")
+    if reserve is not None and len(reserve) != count:
+        raise ValueError("one reserve per flow")
     if not flows:
         return FlowPrices((), (), (), (), (), (), (), (), (), (), (), (), ())
     at_limit = [_at_limit(flow, import_limit_kw, noise) for flow in flows]
     if storage is None:
         return _price_without_storage(flows, p_import, p_export, day, noise, at_limit)
     full = storage.saturation_soc - noise.soc
-    floor = storage.reserve_soc + noise.soc
+    kept = [storage.reserve_soc] * count if reserve is None else list(reserve)
+    floor = [soc + noise.soc for soc in kept]
     last_day = min(p_import[max(0, count - day) :])
     spills = [spilling(flow, noise) for flow in flows]
-    imports = [not at_limit[i] and importing(storage, flow, noise) for i, flow in enumerate(flows)]
+    imports = [
+        not at_limit[i] and importing(storage, flow, noise, reserve=kept[i])
+        for i, flow in enumerate(flows)
+    ]
     unserved = [flow.unserved_reachable > noise.short_kw for flow in flows]
     topping = [flow.grid_to_battery > noise.topup_kw for flow in flows]
 
@@ -611,7 +631,7 @@ def price_flows(
     fills = _next([refilling[i] and _soc_end(flow) >= full for i, flow in enumerate(flows)])
     topups = _next(buying)
     empties = _next(
-        [(imports[i] or unserved[i]) and _soc_end(flow) <= floor for i, flow in enumerate(flows)]
+        [(imports[i] or unserved[i]) and _soc_end(flow) <= floor[i] for i, flow in enumerate(flows)]
     )
     # ``covered`` asks whether the grid imports at all: at the limit it does.
     imported = _next([imports[i] or at_limit[i] for i in range(count)])
@@ -742,7 +762,7 @@ def price_flows(
             # the import price as a floor.
             battery_can = (
                 not storage.at_discharge_limit(flow, margin_kw=noise.need_kw)
-                and _soc_end(flow) > floor
+                and _soc_end(flow) > floor[t]
             )
             if charging or topping[t] or battery_can:
                 prices.append(pv_price if charging else grid_now if topping[t] else battery_price)
@@ -761,7 +781,7 @@ def price_flows(
             and (
                 topping[t]
                 or flow.dispatch.held
-                or _soc_end(flow) <= floor
+                or _soc_end(flow) <= floor[t]
                 or storage.at_discharge_limit(flow, margin_kw=noise.need_kw)
             )
         ):

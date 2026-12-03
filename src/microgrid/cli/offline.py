@@ -25,6 +25,7 @@ from microgrid.cli.dataset import (
     HOUSE,
     IMPORT_PRICE,
     INVERTER,
+    RESERVE,
     SOC,
     Dataset,
     DatasetError,
@@ -36,6 +37,7 @@ from microgrid.cli.history import (
     DcLoadMeter,
     Limits,
     LotsError,
+    ReserveSetting,
     read_recorded,
     step_slots,
 )
@@ -460,7 +462,8 @@ def live(
         at += every
 
 
-#: A DC-bus load's last reading stands from anywhere earlier in the dataset.
+#: A DC-bus load's last reading, and the reserve's last setting, stand from anywhere
+#: earlier in the dataset.
 _DATASET_CARRY_IN: Final = timedelta(days=3650)
 
 
@@ -473,7 +476,7 @@ def dataset_bindings(setup: Setup, dataset: Dataset, *, limits: Limits | None = 
     by :class:`~microgrid.cli.dataset.DatasetHistory`), for its plant (``setup``), its
     silences judged by ``limits`` (:func:`limits_of`). Its heartbeat where it has one
     (else each series is trusted as far as it is known), its house meter and its
-    inverter's AC meter where it has them."""
+    inverter's AC meter and the reserve the plant reported where it has them."""
     judged = limits_of(dataset, limits)
     by_kind = {kind: name for name, kind in setup.plant.meters.items()}
     for kind in ("pv", "grid", "battery"):
@@ -496,6 +499,15 @@ def dataset_bindings(setup: Setup, dataset: Dataset, *, limits: Limits | None = 
         dc_load=(
             DcLoadMeter(_entity(by_kind["dc_load"]), _DATASET_CARRY_IN, judged.dc_stale_after)
             if "dc_load" in by_kind and setup.plant.has_dc_loads
+            else None
+        ),
+        reserve=(
+            ReserveSetting(
+                _entity(RESERVE),
+                reserve.unit if reserve.unit is not None else "",
+                _DATASET_CARRY_IN,
+            )
+            if (reserve := dataset.series(RESERVE)) is not None
             else None
         ),
     )

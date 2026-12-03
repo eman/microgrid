@@ -14,7 +14,13 @@ Each user-visible change, under the release it ships in.
   and unknown, the valuation falls back, naming the new cause `reserve_soc` (R-7); not
   given, nothing changes. The `microgrid` command reads it from `[measured] reserve`
   in a `sources/1` file (`now`, `fetch`) and from a dataset's `reserve_soc` entry
-  (`value`, `live`, `replay`); the Home Assistant integration from the measured
+  (`value`, `live`, `replay`, `check-plant`); `check-plant` runs the model on it from
+  where it was reported on, and both it and `replay` read the meters' battery held at
+  it as empty, so a raised reserve is no longer scored as the model's error. The
+  scoring takes it as `reserve` (`price_flows`, `importing`, `realise`, `price_hour`,
+  `observed_regime`, `routing_class`; `scoring.reserve_floors`), the ground truth as
+  `Recording.reserve_soc` and a `keeping` projector, and the readers as
+  `Bindings.reserve` (`ReserveSetting`) and `Recorded.reserve`. The Home Assistant integration from the measured
   form's new "Battery reserve the plant keeps" entity, which publishes a new
   valuation within the minute when the reserve changes. A `LiveSession` reads it from
   `LiveReading.reserve_soc` when opened with `Engine.live_session(reserve=True)`.

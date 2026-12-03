@@ -6,7 +6,8 @@ The record is read through :class:`History`, a port a dataset answers
 (:class:`~microgrid.cli.dataset.DatasetHistory`) and any recorder a client has (a
 service's database). :class:`Bindings` say which of its series is which: the
 plant's meters, the SOC, the house meter, the heartbeat that proves the telemetry path
-alive, and the recorded prices.
+alive, the recorded prices, and the reserve the plant reported keeping where one is
+recorded.
 
 The meters are integrated by the library's ledger (``microgrid.engine.ledger``: PV, grid,
 battery and a DC-bus load, allocated at every change, only while the path was alive:
@@ -58,6 +59,7 @@ __all__ = [
     "Limits",
     "LotsError",
     "Recorded",
+    "ReserveSetting",
     "read_recorded",
     "read_recording",
     "run_ledger",
@@ -154,6 +156,17 @@ class DcLoadMeter:
 
 
 @dataclass(frozen=True, slots=True)
+class ReserveSetting:
+    """The reserve the plant reports keeping, as recorded: a setting, in ``unit`` (``%``;
+    empty: a fraction), its last value carried in from ``carry_in`` back, as a recorder
+    writes a setting only when it changes."""
+
+    entity: str
+    unit: str
+    carry_in: timedelta
+
+
+@dataclass(frozen=True, slots=True)
 class Bindings:
     """Which recorded series is which, for a plant (its meters: PV in total, the grid,
     the battery, and a DC-bus load where it has one)."""
@@ -178,6 +191,8 @@ class Bindings:
     #: The battery inverter's AC power, > 0 out (None: not metered).
     inverter: str | None = None
     dc_load: DcLoadMeter | None = None
+    #: The reserve the plant reported keeping (None: not recorded; the configured one).
+    reserve: ReserveSetting | None = None
 
     @property
     def timezone(self) -> ZoneInfo:
@@ -210,6 +225,9 @@ class Recorded:
     stored_before: float | None
     #: The slot the window is read on.
     step: timedelta = SLOT
+    #: The reserve the plant reported keeping at each slot's start, 0-1 (None: unknown);
+    #: None: not recorded (``Bindings.reserve``).
+    reserve: tuple[float | None, ...] | None = None
 
     @property
     def hours(self) -> float:
@@ -227,6 +245,7 @@ async def read_recorded(
 ) -> Recorded:
     """What was recorded over ``[start, end)``, slot by slot of ``step``.
 
+    The reported reserve, where bound, is the value in force at each slot's start.
     A slot's prices are the time-weighted means of the recorded prices in force over it;
     a slot without both moves nothing (its flows None). Raises :class:`LotsError` when no
     slot of the window has a recorded price.
@@ -291,6 +310,15 @@ async def read_recorded(
             return None
         return convert(value, bindings.soc_unit, "fraction") * battery.capacity_kwh
 
+    reserve: tuple[float | None, ...] | None = None
+    if bindings.reserve is not None:
+        setting = bindings.reserve
+        kept = await history.numeric_series(setting.entity, start, end, carry_in=setting.carry_in)
+        reserve = tuple(
+            None if (soc := value_at(kept, at)) is None else convert(soc, setting.unit, "fraction")
+            for at in starts
+        )
+
     return Recorded(
         starts=tuple(starts),
         flows=tuple(flows),
@@ -299,6 +327,7 @@ async def read_recorded(
         stored_after=tuple(stored(at + step) for at in starts),
         stored_before=stored(start),
         step=step,
+        reserve=reserve,
     )
 
 
@@ -454,4 +483,5 @@ async def read_recording(
         inverter_out_kw=None if out_kw is None else tuple(out_kw),
         inverter_in_kw=None if in_kw is None else tuple(in_kw),
         dc_load_kw=None if dc_kw is None else tuple(dc_kw),
+        reserve_soc=recorded.reserve,
     )

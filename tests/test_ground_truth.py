@@ -1,7 +1,7 @@
 """The plant model against the meters: ``microgrid.engine.analysis.ground_truth``, on
 neutral data: the example plant, a European zone."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -64,9 +64,54 @@ def _project(native: NativePlant) -> Projector:
     return run
 
 
-def _recording(days: int = 1, soc: float = 0.5, load_kw: float = 0.7) -> Recording:
+def _keeping(native: NativePlant) -> Callable[[float], Projector]:
+    """``native``'s projector on its battery keeping a reserve."""
+
+    def keeping(floor: float) -> Projector:
+        return _project(replace(native, battery=replace(native.battery, reserve_soc=floor)))
+
+    return keeping
+
+
+def _simulated(
+    starts: Sequence[datetime],
+    pv: Sequence[float],
+    load: Sequence[float],
+    soc: float,
+    reserve: Sequence[float] | None,
+) -> list[SlotFlow]:
+    """The example plant over the slots, keeping each slot's ``reserve`` where above its
+    own, and on from where it changes."""
+    if reserve is None:
+        return list(simulate(EXAMPLE_PLANT, starts, pv, load, soc, step=SLOT))
+    own = EXAMPLE_PLANT.battery.reserve_soc
+    flows: list[SlotFlow] = []
+    begin = 0
+    for k in range(1, len(starts) + 1):
+        if k == len(starts) or reserve[k] != reserve[begin]:
+            battery = replace(EXAMPLE_PLANT.battery, reserve_soc=max(own, reserve[begin]))
+            flows += simulate(
+                replace(EXAMPLE_PLANT, battery=battery),
+                starts[begin:k],
+                pv[begin:k],
+                load[begin:k],
+                soc,
+                step=SLOT,
+            )
+            soc = soc_end(flows[-1])
+            begin = k
+    return flows
+
+
+def _recording(
+    days: int = 1,
+    soc: float = 0.5,
+    load_kw: float = 0.7,
+    reserve: Callable[[int], float] | None = None,
+) -> Recording:
     """Meters as the example plant says they would read: what a perfect model of it
-    reproduces."""
+    reproduces. ``reserve``: the reserve the plant reported at each slot, by its index,
+    and kept."""
     start = datetime.combine(DAY, time(), TZ).astimezone(UTC)
     end = datetime.combine(DAY + timedelta(days=days), time(), TZ).astimezone(UTC)
     starts = list(slot_starts(start, end))
@@ -79,7 +124,8 @@ def _recording(days: int = 1, soc: float = 0.5, load_kw: float = 0.7) -> Recordi
     pv = [pv_at(at) for at in starts]
     load = [load_kw] * len(starts)
     native = EXAMPLE_PLANT
-    modelled = simulate(native, starts, pv, load, soc, step=SLOT)
+    kept = None if reserve is None else [reserve(i) for i in range(len(starts))]
+    modelled = _simulated(starts, pv, load, soc, kept)
     capacity = native.battery.capacity_kwh
     flows = []
     for flow, kw in zip(modelled, load, strict=True):
@@ -108,10 +154,16 @@ def _recording(days: int = 1, soc: float = 0.5, load_kw: float = 0.7) -> Recordi
         house_kw=tuple(load),
         grid_import_kw=tuple(f.grid_to_load + f.grid_to_battery for f in modelled),
         grid_export_kw=tuple(f.pv_export for f in modelled),
+        reserve_soc=None if kept is None else tuple(kept),
     )
 
 
-def _run(rec: Recording, labels: dict[date, tuple[str, ...]] | None = None) -> Projection:
+def _run(
+    rec: Recording,
+    labels: dict[date, tuple[str, ...]] | None = None,
+    *,
+    keeping: Callable[[float], Projector] | None = None,
+) -> Projection:
     return project_against_meters(
         rec,
         pinned=PLANT,
@@ -120,6 +172,7 @@ def _run(rec: Recording, labels: dict[date, tuple[str, ...]] | None = None) -> P
         tz=TZ,
         labels=labels or {},
         dc_draws=[0.0] * len(rec.starts),
+        keeping=keeping,
     )
 
 
@@ -427,3 +480,52 @@ def test_a_dc_bus_plant_model_needs_the_draws_outside_the_house_meter() -> None:
         project_against_meters(
             rec, pinned=PLANT, plant=_dc_plant(), project=_project(EXAMPLE_PLANT), tz=TZ, labels={}
         )
+
+
+def _assert_perfect(found: Projection) -> None:
+    for day in found.days:
+        assert day.reasons == () and day.pairs is not None and day.times is not None
+        assert day.soc_max_pp == pytest.approx(0.0, abs=1e-9)
+        for model, meters in day.pairs.values():
+            assert model == pytest.approx(meters, abs=1e-9)
+        for model_at, meters_at in day.times.values():
+            assert model_at == meters_at
+    assert all(
+        error == pytest.approx(0.0, abs=1e-9) for r in found.runs for _, error in r.soc_errors
+    )
+    events = [run.event for run in found.runs if run.event is not None]
+    assert events and all(model == meters for model, meters in events)
+    assert all(key.split(" -> ")[0] == key.split(" -> ")[1] for key in found.routing)
+
+
+def test_a_reported_reserve_is_the_models_floor_and_the_meters_empty() -> None:
+    """A plant holding 65 % overnight: the model on its configured reserve runs the
+    battery below it and is wrong by the hold; on the reported reserve it is the meters,
+    its first empty at 65 % on both sides."""
+    rec = _recording(days=2, soc=0.8, reserve=lambda _: 0.65)
+    blind = _run(replace(rec, reserve_soc=None))
+    assert max(day.soc_max_pp or 0.0 for day in blind.days) > 5.0
+    found = _run(rec, keeping=_keeping(EXAMPLE_PLANT))
+    _assert_perfect(found)
+    first = found.days[0].times
+    assert first is not None and first["first empty"][1] is not None  # held at 65 %
+
+
+def test_a_reserve_raised_mid_window_runs_on_from_where_it_changed() -> None:
+    """The reserve the plant reported at or below its own is its own; raised on the
+    second day, the model runs on it from there, from its own SOC."""
+    per_day = int(timedelta(days=1) / SLOT)
+    rec = _recording(days=2, soc=0.8, reserve=lambda i: 0.0 if i < per_day + 18 else 0.65)
+    _assert_perfect(_run(rec, keeping=_keeping(EXAMPLE_PLANT)))
+
+
+def test_an_unknown_reserve_is_a_gap_and_a_raised_one_needs_keeping() -> None:
+    rec = _recording(days=2, soc=0.8, reserve=lambda _: 0.65)
+    kept = list(rec.reserve_soc or ())
+    kept[30] = None
+    found = _run(replace(rec, reserve_soc=tuple(kept)), keeping=_keeping(EXAMPLE_PLANT))
+    assert found.days[0].reasons == (GAP,) and found.days[1].reasons == ()
+    with pytest.raises(ValueError, match="keeping"):
+        _run(rec)
+    with pytest.raises(ValueError, match="one reported reserve per slot"):
+        _run(replace(rec, reserve_soc=(0.65,)), keeping=_keeping(EXAMPLE_PLANT))

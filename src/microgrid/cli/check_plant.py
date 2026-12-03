@@ -4,7 +4,8 @@ library's method, ``microgrid.engine.analysis.ground_truth``).
     uv run microgrid check-plant --data DIR --from 2026-10-21 --to 2026-10-27
 
 Feeds the plant model what the meters recorded (metered PV, the load the plant served,
-the metered SOC at the start), from each local midnight for the day and from each hour
+the metered SOC at the start, and the reserve the plant reported keeping where the
+dataset records one), from each local midnight for the day and from each hour
 over 48 h, and prints the model against the meters: each day, then over the days the
 telemetry left no gap, each measure's bias and error, the SOC's error by hours ahead,
 and how often the first event agreed. The days are local, ``--to`` included.
@@ -166,6 +167,8 @@ async def run(
         tz=bindings.timezone,
         labels={},
         dc_draws=draws,
+        # The plant keeping the reserve it reported (``PlantModel.with_reserve``).
+        keeping=lambda floor: plant_model(plant.with_reserve(floor), step),
     )
     _report(found, bindings, first, last)
     return 0

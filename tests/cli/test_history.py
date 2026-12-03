@@ -2,13 +2,14 @@
 any slot, never read ahead; a dataset without a heartbeat, or without recorded prices."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from microgrid.cli.dataset import Dataset, DatasetHistory, Entry
-from microgrid.cli.history import Bindings, read_recorded
+from microgrid.cli.history import Bindings, ReserveSetting, read_recorded
 from microgrid.cli.inputs import no_dc_forecast, prices_in_force
 from microgrid.cli.offline import with_recorded_prices
 from microgrid.engine.series import (
@@ -124,3 +125,26 @@ def test_the_made_up_dc_forecast_holds_any_slot() -> None:
         slots = horizon_slots(now, timedelta(hours=48), step)
         forecast = no_dc_forecast(now, timedelta(hours=48), step)
         assert align(forecast, slots, step) == (0.0,) * len(slots)
+
+
+def test_the_reserve_is_read_as_a_fraction_at_each_slots_start() -> None:
+    """A setting the recorder wrote long before the window, carried in; then raised."""
+    entries = dict(_dataset().entries)
+    entries["reserve_soc"] = Entry(
+        "number",
+        Series.of(
+            [(T0 - timedelta(days=30), 20.0), (T0 + timedelta(minutes=20), 65.0)],
+            known_until=END,
+            unit="%",
+        ),
+    )
+    setting = ReserveSetting("dataset.reserve_soc", "%", timedelta(days=3650))
+    bindings = replace(_bindings(True), reserve=setting)
+    recorded = asyncio.run(
+        read_recorded(DatasetHistory(Dataset(entries)), bindings, T0, END, step=TEN)
+    )
+    assert recorded.reserve == pytest.approx((0.2, 0.2, 0.65, 0.65, 0.65, 0.65))
+    assert (
+        asyncio.run(read_recorded(DatasetHistory(_dataset()), _bindings(True), T0, END)).reserve
+        is None
+    )

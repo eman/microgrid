@@ -33,7 +33,7 @@ Each input has one meaning, defined here, and a name on each surface: the entry 
 | `live` | `value`'s, and the plant's meters. The house load and a heartbeat are optional: without the house load the live value names `load_power`; without a heartbeat, nothing judges the telemetry path |
 | `replay` | `value`'s, and the `pv`, `grid` and `battery` meters and the SOC. The prices the battery was charged at are the recorded prices where the dataset has them, else the price forecasts' (below); a heartbeat is optional |
 | `ledger` | the `pv`, `grid` and `battery` meters, the SOC and the prices as `replay` takes them; a heartbeat is optional |
-| `check-plant` | `ledger`'s, and the house load. The inverter's AC power is optional: without it, the inverter's measures are left out |
+| `check-plant` | `ledger`'s, and the house load. The inverter's AC power is optional: without it, the inverter's measures are left out; so is the reserve, without which a raised one shows as the model's error |
 | `fit-battery` | the `pv`, `grid` and `battery` meters, the SOC, the house load and the inverter's AC power |
 
 The commands that score against the meters need a plant with a battery and PV.
@@ -105,6 +105,10 @@ saturation the battery keeps all it holds, and offers nothing. A live value give
 reserve (`Inputs.reserve_soc`, or a session opened with `live_session(reserve=True)`
 and `LiveReading.reserve_soc`) runs on the reserve reported at its own moment; one not
 given it runs on its valuation's.
+
+`replay` and `check-plant` read it too, where a dataset records it: the model runs on
+it, and the meters' battery held at it is empty, so a raised reserve is not scored as
+the model's error.
 
 The input is optional: without it, the configured reserve stands, and a hold the
 plant's [meters](#meters) show is still found (`battery_reserve`). Given, it is an input

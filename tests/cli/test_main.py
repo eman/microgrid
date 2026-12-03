@@ -442,3 +442,30 @@ def test_check_plant_runs_on_a_dataset_whose_prices_are_its_forecasts_alone(
     assert capsys.readouterr().out.startswith("plant model against the meters")
     fit = ["fit-battery", "--data", str(tmp_path), "--days", "3", "--end", "2026-10-24"]
     assert main(fit) == 0
+
+
+def test_check_plant_and_replay_read_the_reserve_the_plant_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A dataset's ``reserve_soc``: bound in its unit, and the floor check-plant's model
+    runs on and replay's meters are empty at, so both read otherwise than without it."""
+    from microgrid.cli.dataset import Entry, write_dataset
+
+    whole = read_dataset(EXAMPLE)
+    soc = whole.series("soc")
+    assert soc is not None
+    kept = Series.of([(soc.samples[0].at, 60.0)], known_until=soc.known_until, unit="%")
+    write_dataset(tmp_path, {**whole.entries, "reserve_soc": Entry("number", kept)})
+    for name in ("plant.toml", "engine.toml"):
+        (tmp_path / name).write_bytes((EXAMPLE / name).read_bytes())
+    bindings = dataset_bindings(load_setup(tmp_path), read_dataset(tmp_path))
+    assert bindings.reserve is not None and bindings.reserve.entity == "dataset.reserve_soc"
+    assert bindings.reserve.unit == "%"
+    assert dataset_bindings(load_setup(EXAMPLE), whole).reserve is None
+    span = ["--from", "2026-10-22", "--to", "2026-10-23"]
+    out = {}
+    for data in (EXAMPLE, tmp_path):
+        assert main(["check-plant", "--data", str(data), *span]) == 0
+        assert main(["replay", "--data", str(data), *span, "--every", "3h"]) == 0
+        out[data] = capsys.readouterr().out
+    assert out[EXAMPLE] != out[tmp_path]
