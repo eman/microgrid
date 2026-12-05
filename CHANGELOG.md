@@ -4,6 +4,8 @@ Each user-visible change, under the release it ships in.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-04
+
 ### Added
 
 - The reserve the plant reports keeping, as an input: `Inputs.reserve_soc`, the SOC
