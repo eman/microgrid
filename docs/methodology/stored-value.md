@@ -200,10 +200,11 @@ asks ([Tune the engine](../how-to/tune-engine.md#you-want-a-kwh-priced-by-its-re
 A slot's price is what serves the kWh in it. A scheduler with a choice may want the
 price of each source separately, and why it is what it is. Each slot gives:
 
-- **`pv_value`**: a PV kWh diverted to a flexible load, at what makes it up (the
-  export only where the battery will fill and spill), with its `routing`, where that PV would otherwise have gone:
-  `export`, `curtail` or `battery`. Its `weight` is the share of scenarios in which PV
-  had spare to give.
+- **`pv_value`**: a PV kWh diverted to a flexible load, with its `routing`, where that PV
+  would otherwise have gone. `export`: it is spilling now, at the export price now.
+  `curtail`: it is spilling now, at 0 where no export is given up. `battery`: it was
+  charging the battery, at what makes it up (the export only where the battery will fill
+  and spill). Its `weight` is the share of scenarios in which PV had spare to give.
 - **`battery_value`**: a battery kWh drawn for a flexible load, at the top of the dead
   band, with what `displaces` it: `export` (the battery would have filled and spilled,
   or an export run ends sooner) or `later_import` (a top-up, an import once it runs
