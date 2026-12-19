@@ -201,8 +201,8 @@ A slot's price is what serves the kWh in it. A scheduler with a choice may want 
 price of each source separately, and why it is what it is. Each slot gives:
 
 - **`pv_value`**: a PV kWh diverted to a flexible load, with its `routing`, where that PV
-  would otherwise have gone. `export`: it is spilling now, at the export price now.
-  `curtail`: it is spilling now, at 0 where no export is given up. `battery`: it was
+  would otherwise have gone. `export` or `curtail`: it is spilling now, at the
+  export price now, or 0 where an export limit curtails any of it. `battery`: it was
   charging the battery, at what makes it up (the export only where the battery will fill
   and spill). Its `weight` is the share of scenarios in which PV had spare to give.
 - **`battery_value`**: a battery kWh drawn for a flexible load, at the top of the dead
