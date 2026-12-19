@@ -226,7 +226,8 @@ def test_pv_diverted_while_the_grid_tops_up_costs_that_purchase() -> None:
 def test_pv_diverted_costs_the_export_only_where_the_battery_fills(pv_kw: float) -> None:
     """PV a load takes from the battery's charge gives up an export only where the battery
     would fill and spill; on a day it does not, the kWh it would have stored is an import
-    later, less the losses and wear it is spared."""
+    later, less the losses and wear it is spared. The export is the fill's, not the one
+    in force when the load runs."""
     slots = 144  # a day: eight hours of sun, then none
     energy = value_energy(
         PLANT,
@@ -235,7 +236,7 @@ def test_pv_diverted_costs_the_export_only_where_the_battery_fills(pv_kw: float)
         [1.0] * slots,
         0.2,
         [0.30] * slots,
-        [EXPORT] * slots,
+        [2 * EXPORT] + [EXPORT] * (slots - 1),  # dearer now than at the fill
         step=SLOT,
         lots=_pool(_bought(BATTERY.capacity_kwh * 0.2, EXPORT)),
     )
