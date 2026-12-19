@@ -115,11 +115,13 @@ marginal kWh does not pay them.
 charging is replaced by the grid there and then, so it costs that import. The grid's own
 charge diverted at an import limit is priced the same way as PV diverted.
 
-Where the battery will fill, the two leave a gap between them, the **dead band**: a
-battery kWh costs more than the PV, by the round trip's loss and the discharge's wear.
-Where it will not, they answer different questions, so PV diverted can cost more than a
-battery kWh: the first is priced at the import it leads to, the second at what the
-energy already in the battery cost.
+Where both rest on the same value, they leave a gap between them, the **dead band**: a
+battery kWh costs more than the PV, by the round trip's loss and the wear. That is so
+where the battery will fill and the energy in it cost at least the refill, which then
+bounds it. Otherwise they answer different questions, and PV diverted can cost more than
+a battery kWh: the first is priced at what makes it up, the second at what the energy
+already in the battery cost. A battery that will not fill is one case; solar stored when
+the export was lower than it will be at the fill is another.
 
 ## The cases, with numbers
 
