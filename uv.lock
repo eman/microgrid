@@ -1814,7 +1814,7 @@ wheels = [
 
 [[package]]
 name = "microgrid"
-version = "0.2.2.dev0"
+version = "0.2.2"
 source = { editable = "." }
 
 [package.optional-dependencies]

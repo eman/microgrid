@@ -18,8 +18,9 @@ Releases follow [semantic versioning](https://semver.org/), MAJOR.MINOR.PATCH.
 
 - **Before 1.0**, a minor release (`0.2.0`) may change a format, the API or the model.
   Each change bumps that one's version, and the release's section of the changelog names
-  it and what to do about it. A patch release (`0.1.1`) changes none of them: its
-  fixes leave every format, the API and the prices for the same inputs as they were.
+  it and what to do about it. A patch release (`0.1.1`) leaves every format
+  and the API as they were, but for additions. It changes prices for the same inputs only
+  to fix a defect in them, which bumps the model's version and is named in the changelog.
 - **From 1.0**, only a major release changes a format or the API in a way that is not
   additive. A change to the model, which changes prices but no interface, is a minor
   release.
