@@ -34,5 +34,6 @@ Surplus is the projection's on the median day and on the 0.1-quantile day (`surp
 The price answers "what would it cost?"; the surplus answers "is there spare power to
 soak up, and how much?". A load that should only use spare PV reads `surplus_kw`. A load
 that will run anyway and wants the cheapest time reads `marginal_cost`. On a morning
-with the battery charging there is no surplus, yet the price can be low, because the
-battery will fill anyway.
+with the battery charging there is no surplus, yet the price can be low, where the battery
+will fill and spill anyway. Where it will not, a kWh taken from its charge is an import
+later, and is priced so ([the dead band](stored-value.md#the-dead-band)).

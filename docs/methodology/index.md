@@ -49,8 +49,9 @@ flowchart TD
 5. **Project the plant.** For each scenario, the [plant model](../concepts/plant-model.md)
    says where every kWh goes: to the house, the battery, the grid.
 6. **Price one more kWh in each slot by what serves it.** PV spilling now costs the
-   export it gives up; an import, the import price. A kWh from the battery's cycle costs
-   what the energy in the battery cost, run forward along the projection, plus the
+   export it gives up; an import, the import price. PV taken from the battery's charge
+   costs what makes it up: the export where the battery will fill, else a later import. A
+   kWh from the battery costs what the energy in the battery cost, run forward along the projection, plus the
    discharge's loss and wear ([What a stored kWh is worth](stored-value.md)).
 7. **Look ahead for a fill.** Where the sun will refill the battery before it needs the
    grid, a kWh drawn costs no more than that sun: a full battery must not be kept full

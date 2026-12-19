@@ -461,9 +461,9 @@ class FlowPrices:
     covered_resolved: tuple[bool, ...]
     #: Per kWh of PV diverted from charging the battery, and of the grid's charge
     #: diverted at the import limit (the supply stack's ``pv`` and ``grid`` steps):
-    #: the dead band's charge side on the make-up rule; on the stored cost, PV at the
-    #: export, but both at the make-up where the grid buys the kWh back in the slot.
-    #: Empty without a battery.
+    #: what makes the kWh up, on either rule: the export where the battery fills and
+    #: spills, else the import it is bought back at or would have saved. Empty without a
+    #: battery.
     pv_prices: tuple[float, ...] = ()
     grid_diverted: tuple[float, ...] = ()
 
@@ -735,17 +735,12 @@ def price_flows(
             value = min(held_cost, value) if later_event is Event.FILL else held_cost
         stored_value.append(value)
         pv_price, battery_price = storage.dead_band(value, flow)
-        # A kWh the grid buys back in this very slot (a binding top-up): certain, not
-        # forecast, so it costs that purchase, through the charge's band, on either rule.
-        grid_now = pv_price
         if held_cost is not None:
-            grid_now = storage.dead_band(stored_at(later, later_event, later_at, t), flow)[0]
-            if not (later_event is Event.TOPUP and later_at == t):
-                # Solar a load takes before it is stored costs what solar costs: the
-                # export it gives up now.
-                pv_price = p_export[t]
-            else:
-                pv_price = grid_now
+            # Solar a load takes leaves the battery charged a kWh less, so on either rule
+            # it costs what makes that up: the export only where the battery would fill
+            # and spill, else the import the stored kWh would have bought back or saved.
+            pv_price = storage.dead_band(stored_at(later, later_event, later_at, t), flow)[0]
+        grid_now = pv_price  # the grid's charge diverted leaves the battery the same kWh short
         pv_prices.append(pv_price)
         grid_diverted.append(grid_now)
         # PV charging the battery that a load could divert: on the AC bus as it is, on a

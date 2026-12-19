@@ -39,9 +39,8 @@ A kWh a flexible load uses in a slot comes from one of three places:
   it would have.
 
 The first two are priced in the slot itself. The third is the battery's: PV diverted
-costs the export now (the import, where the grid tops the battery up in the same slot),
-and a battery kWh costs its stored cost, on the default rule;
-under `replacement` both are paid for whenever the battery makes up the missing kWh. So
+costs what makes the missing kWh up, on either rule, and a battery kWh costs its stored
+cost on the default rule, what makes it up under `replacement`. So
 the rule follows the plant's projection forward.
 
 ## The events
@@ -142,12 +141,14 @@ The battery runs empty at 20:20, inside the expensive hours.
 | Slot | What the plant is doing | First event | Make-up | Published | Replacement |
 |---|---|---|---|---|---|
 | 09:00 | the battery serving the house | empty at 20:20 | 0.30, the cheapest import from 09:00 to 20:20 | 0.10 | 0.30 |
-| 14:00 | PV charging the battery | empty at 20:20 | 0.30 | 0.07 | 0.23 |
+| 14:00 | PV charging the battery | empty at 20:20 | 0.30 | 0.23 | 0.23 |
 | 18:00 | the battery serving the house | empty at 20:20 | 0.45: no cheaper hour is left before then | 0.10 | 0.45 |
 | 22:00 | empty, importing | importing now | | 0.30 | 0.30 |
 
 The battery holds only solar all day, so its kWh costs what that solar cost, morning
-and evening alike. The make-up rule prices the shortfall instead: a kWh taken in the
+and evening alike. At 14:00 a kWh taken is PV on its way into a battery that will not
+fill: no export is given up, and the house imports it later, so both rules price it at
+that import, less the losses and wear spared. For a battery kWh the make-up rule prices the shortfall instead: a kWh taken in the
 morning is one more kWh the house imports before the battery runs empty, at the day
 rate, and in the peak at the peak's.
 
@@ -160,8 +161,7 @@ rate, and in the peak at the peak's.
 | 18:00 | the battery serving the house | empty at 04:40 the next morning | 0.18, the night rate | 0.27 | 0.18 |
 
 At 14:00 the top-up is under way, so PV a load diverts from charging is replaced by the
-grid in that same slot: that is no forecast, and both rules price it at the import,
-0.30. The top-up buys grid energy at 0.30, so from the afternoon a battery kWh is mostly
+grid in that same slot, and both rules price it at the import, 0.30. The top-up buys grid energy at 0.30, so from the afternoon a battery kWh is mostly
 that energy: 0.27, the blend of it and the morning's solar, through the battery. The make-up
 rule looks the other way: at 09:00 a kWh taken is one more kWh the top-up buys (0.37, the
 [case above](#why-the-default-does-not-price-by-the-replacement)); at 18:00 the
@@ -180,10 +180,11 @@ energy is solar charged at 0.05.
 | sunny, 09:00 | fills at 10:40 | 0.05 | 0.05 |
 | sunny, 22:00 | fills tomorrow at 10:50 | 0.08 | 0.10 |
 | dull, 09:00 | empty at 20:20 | 0.08 | 0.25 |
-| dull, 14:00 (PV charging) | empty at 20:20 | 0.05 | 0.19 |
+| dull, 14:00 (PV charging) | empty at 20:20 | 0.19 | 0.19 |
 
-The tariff is flat, yet the price is not: a kWh from the sun or from the battery's
-solar costs 0.05 to 0.08, a kWh from the grid 0.25.
+The tariff is flat, yet the price is not: a kWh of sun the battery would have spilled, or
+of the battery's solar, costs 0.05 to 0.08; sun a battery that will not fill would have
+kept, 0.19; a kWh from the grid, 0.25.
 
 **A dynamic tariff**: a different import price every hour (0.12 at 03:00, 0.07 at
 12:00, 0.42 at 18:00), export at half the import; the battery's 07:00 energy is solar
@@ -214,8 +215,9 @@ Before looking ahead, the rule checks the slot:
   price, even though the house was not importing.
 
 Otherwise the kWh is the battery's: PV diverted from charging it, or a kWh more
-discharged. On the default rule it costs what the [stored-value
-page](stored-value.md) says; under `replacement`, the event ahead prices it.
+discharged. PV diverted is priced by the event ahead. So is a battery kWh under
+`replacement`; on the default rule it costs what the [stored-value
+page](stored-value.md) says.
 
 ## Limits and unusual plants
 

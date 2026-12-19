@@ -23,8 +23,8 @@ inverters of their own. Its forecast is in DC kW.
 
 ## Dead band
 
-The gap between what PV diverted from charging the battery costs and what a kWh from
-the battery costs, made by the battery's losses and wear. See [What a stored kWh is worth](methodology/stored-value.md#the-dead-band).
+The gap, where the battery will fill, between what PV diverted from charging it costs and
+what a kWh from it costs, made by the battery's losses and wear. See [What a stored kWh is worth](methodology/stored-value.md#the-dead-band).
 
 ## Dispatch as modelled
 

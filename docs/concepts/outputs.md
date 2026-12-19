@@ -45,7 +45,7 @@ What one more kWh in the slot would displace:
 |---|---|---|
 | `export` | PV that would have been exported | the export price |
 | `curtail` | PV that would have been curtailed (more curtailed than exported) | nothing |
-| `battery` | energy the battery would otherwise hold or deliver | what the energy in the battery cost, through its losses and wear; no more than the sun that will refill it |
+| `battery` | energy the battery would otherwise hold or deliver | PV taken from its charge: what makes it up, the export where the battery will fill, else a later import. A kWh it delivers: what the energy in it cost, through its losses and wear; no more than the sun that will refill it |
 | `import` | an import | the import price |
 
 The regime says where the kWh comes from; `marginal_cost` says what that costs. A

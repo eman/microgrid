@@ -33,7 +33,7 @@ price for the slot under way, among them) and names the engine's causes (``Cause
 the load forecast that cut the horizon is ``Valuation.horizon_cut``. The versions:
 ``ENGINE_CONTRACT`` (``engine-api/6``), this API's; ``ENGINE_SCHEMA`` (``engine/2``),
 the configuration's; ``VALUATION_SCHEMA`` (``valuation/2``), the outputs'; and
-``MODEL_VERSION`` (``pricing/1.4``), the price rule and plant model each valuation
+``MODEL_VERSION`` (``pricing/1.5``), the price rule and plant model each valuation
 names.
 
 **The public names, in tiers**; every other module is private:
