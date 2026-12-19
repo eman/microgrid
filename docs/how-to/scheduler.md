@@ -99,7 +99,9 @@ them:
   about the same (0.78), against 0.42.
 - **Thursday midday is not cheap (0.98).** PV is charging the battery, but the battery
   will probably not fill, so a kWh of it is bought back overnight at 0.18; the rest comes
-  from the battery at about 0.15.
+  from the battery at about 0.15. The dull day's figure is lower (0.76): the battery then
+  runs empty before the plant tops it up, so the kWh is an import the battery would have
+  saved at 0.18, less the losses and wear of the trip.
 - **Friday 01:00 costs 1.08 whatever the weather**: the plant holds the battery in its
   grid-charge window, so the load runs on the night import at 0.18.
 - **Friday 04:00 (0.84) is a bet on the sun.** From 05:00 the battery holds the night's

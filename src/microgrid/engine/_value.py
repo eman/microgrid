@@ -567,8 +567,9 @@ def price_flows(
 
     ``stored_cost``: what a stored kWh is worth in each slot, the running average cost of
     what the battery holds then (``ledger.project_average``), per stored kWh; where given
-    (and not None) it is the value the battery's dead band is drawn from, in place of
-    the make-up's. The events ahead still say what displaces the kWh and how sure.
+    (and not None) a kWh the battery delivers is priced from it, in place of the
+    make-up's (at most a fill's). PV diverted from charging is priced by the make-up
+    either way, and the events ahead still say what displaces the kWh and how sure.
 
     ``day`` is the slots in a day. Without a battery (``storage`` None), see
     :func:`_price_without_storage`. At the grid's ``import_limit_kw`` a kWh more cannot

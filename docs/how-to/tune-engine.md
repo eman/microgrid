@@ -53,10 +53,9 @@ schema = "engine/2"
 horizon_hours = 24
 ```
 
-The price rule looks ahead for the event that makes up a kWh (a fill bounds a battery
-kWh's price), and runs the battery's stored cost forward over the horizon. Too short a
-horizon misses a fill the next morning, and under `battery_value = "replacement"` ends
-more slots at [the horizon rule](../methodology/make-up-rule.md#the-horizon-rule) instead
+The price rule looks ahead for the event that makes up a kWh (it prices PV
+taken from the battery's charge, and a fill bounds a battery kWh's price), and runs the battery's stored cost forward over the horizon. Too short a
+horizon misses a fill the next morning, and ends more slots at [the horizon rule](../methodology/make-up-rule.md#the-horizon-rule) instead
 of a real event. 48 hours covers a full day ahead from any moment.
 
 ## You want a kWh priced by its replacement
@@ -66,12 +65,13 @@ schema = "engine/2"
 battery_value = "replacement"
 ```
 
-By default a kWh from the battery's cycle costs what the energy in the battery cost
+By default a kWh the battery delivers costs what the energy in the battery cost
 (`"stored_cost"`): the battery's solar at the export it gave up, its grid energy at what
 it was bought for, through the battery's losses and wear, and no more than the sun that
 will refill it. `"replacement"` prices it by what will make it up instead: the sun that
 refills it, the plant's next grid top-up, or the import once it runs empty
-([The make-up rule](../methodology/make-up-rule.md)).
+([The make-up rule](../methodology/make-up-rule.md)). PV taken from the battery's charge
+is priced by its make-up on either setting.
 
 Choose by the question the scheduler asks. The stored cost answers "what does the
 energy I would use cost?", from what is known now. The replacement answers "what will

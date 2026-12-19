@@ -5,16 +5,18 @@ make-up rule follows the plant forward to the first event that settles who makes
 kWh up: the sun, a grid top-up, or the house importing once the battery runs empty.**
 
 Every valuation finds this event, slot by slot and scenario by scenario, and what it
-finds shapes the price in two ways:
+finds shapes the price. **PV a load takes from the battery's charge** costs what makes
+the kWh up, through the battery. **A kWh the battery delivers** depends on the setting:
 
 - **On the default rule** (`engine/2`'s `battery_value = "stored_cost"`), a battery kWh
   costs [what the energy in the battery cost](stored-value.md). The event bounds it in
   one case: **where the first event is a fill**, the sun refills the room a draw frees,
   so a kWh drawn costs no more than that sun. The events also set `certainty_spill`,
   `displaces` and the regime.
-- **Under `battery_value = "replacement"`**, the event prices the battery's cycle
-  outright: a kWh costs what makes it up, carried through the battery's losses and
-  wear. The rest of this page describes that rule, and the tables give both.
+- **Under `battery_value = "replacement"`**, the event prices it outright
+  too: it costs what makes it up, carried through the battery's losses and wear.
+
+The rest of this page describes the make-up, and the tables give both settings.
 
 ## Why the default does not price by the replacement
 
@@ -60,10 +62,12 @@ flowchart TD
     Q1 -- yes --> P1["export price now<br/>(0 if curtailed)"]
     Q1 -- no --> Q2{"House importing now; or, with no PV<br/>charging the battery, it is held,<br/>empty or at its discharge limit?"}
     Q2 -- yes --> P2["import price now"]
-    Q2 -- no --> Q3["The battery's cycle:<br/>follow the projection forward"]
+    Q2 -- no --> Q4{"PV charging the battery?"}
+    Q4 -- "yes: the load takes it" --> R["the make-up price at the first event,<br/>through the battery"]
+    Q4 -- "no: the battery delivers it" --> Q3["follow the projection forward"]
     Q3 --> E1["fills and spills first:<br/>the stored cost, at most the refill"]
     Q3 --> E2["grid top-up, runs empty,<br/>or none in the horizon:<br/>the stored cost"]
-    E2 -. "under replacement" .-> R["the make-up price there,<br/>through the battery"]
+    E2 -. "under replacement" .-> R
 ```
 
 *Held*: the plant keeping the battery from discharging, while it tops it up, keeps it
@@ -76,8 +80,9 @@ Nothing later sees the difference.
 
 **The fill: the export price at the first spill.** A kWh taken earlier delays the moment
 the battery is full by one kWh's worth, so the kWh lost is the one at the start of the
-spill, whatever the export price does later. This is the event the default rule reads:
-the refill is solar that would have spilled, so a battery kWh costs no more than that.
+spill, whatever the export price does later. On the default rule this
+event also bounds a battery kWh: the refill is solar that would have spilled, so the kWh
+costs no more than that.
 
 **The top-up: the import price where the top-up binds.** If the plant will charge from
 the grid to reach a target, every kWh taken before then is one more kWh it buys there.
@@ -85,8 +90,8 @@ the grid to reach a target, every kWh taken before then is one more kWh it buys 
 ### The empty event: the cheapest import before the need
 
 When the battery runs empty, the house imports. A kWh taken from the battery earlier
-means the house imports one more kWh before the battery is refilled. Under
-`replacement` the rule prices that kWh at **the cheapest import price from the slot
+means the house imports one more kWh before the battery is refilled. The
+rule prices that kWh at **the cheapest import price from the slot
 until the battery runs empty**, with no battery losses or wear on top.
 
 The reason is a substitution, not a purchase into the battery. Between now and the empty
