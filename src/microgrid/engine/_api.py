@@ -116,8 +116,9 @@ VALUATION_SCHEMA: Final = "valuation/2"
 #: every :class:`Valuation` names them. A client that publishes its own version keeps
 #: it beside this one. ``pricing/1.4``: where the meters show the plant holding its
 #: battery above its configured reserve, the run takes the measured SOC as its floor
-#: (``battery_reserve``).
-MODEL_VERSION: Final = "pricing/1.4"
+#: (``battery_reserve``). ``pricing/1.5``: PV diverted from charging costs what makes the
+#: kWh up, so the export only where the battery would fill and spill.
+MODEL_VERSION: Final = "pricing/1.5"
 
 #: The default age past which a price forecast cannot be used (``EngineConfig.
 #: price_max_age``: without a limit, a price issue however old would be reused, against

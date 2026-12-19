@@ -37,7 +37,7 @@ named with their path, all at once (`EngineConfigError`).
 |---|---|---|---|
 | `schema` | required | `"engine/2"` | |
 | `scenarios` | 10 | whole, 1 to 50 | how many equal-probability PV scenarios are cut from the forecast's quantiles |
-| `battery_value` | `"stored_cost"` | `"stored_cost"` or `"replacement"` | what a kWh from the battery's cycle costs: `stored_cost`, what the energy in the battery cost (its running average, run forward along each scenario), bounded by a fill ahead; `replacement`, what will make it up (the [make-up rule](../methodology/make-up-rule.md)) |
+| `battery_value` | `"stored_cost"` | `"stored_cost"` or `"replacement"` | what a kWh the battery delivers costs (PV taken from its charge costs what makes it up, on either): `stored_cost`, what the energy in the battery cost (its running average, run forward along each scenario), bounded by a fill ahead; `replacement`, what will make it up (the [make-up rule](../methodology/make-up-rule.md)) |
 | `slot_minutes` | 10 | divides an hour | the slot a valuation prices, counted from the epoch in UTC |
 | `horizon_hours` | 48 | more than 0 | how far a valuation reaches from the slot under way |
 | `pv_max_age_hours` | 20 | more than 0 | a PV forecast issued longer ago cannot be used (`pv_forecast`) |
@@ -103,4 +103,4 @@ have no age limit, where `engine/2` defaults the limit to 26 hours. That default
 the name went up: a file read differently is a new version. It is not the API's version: that is
 `ENGINE_CONTRACT` (`engine-api/6`), which goes up with every change a client must
 follow. A valuation names the price rule and plant model that made it
-(`MODEL_VERSION`, `pricing/1.4`), and the outputs' schema is `valuation/2`.
+(`MODEL_VERSION`, `pricing/1.5`), and the outputs' schema is `valuation/2`.

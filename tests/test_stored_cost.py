@@ -222,8 +222,41 @@ def test_pv_diverted_while_the_grid_tops_up_costs_that_purchase() -> None:
     assert all(energy.price[i] > 0.25 for i in both)
 
 
+@pytest.mark.parametrize("pv_kw", [1.5, 4.0])
+def test_pv_diverted_costs_the_export_only_where_the_battery_fills(pv_kw: float) -> None:
+    """PV a load takes from the battery's charge gives up an export only where the battery
+    would fill and spill; on a day it does not, the kWh it would have stored is an import
+    later, less the losses and wear it is spared. The export is the fill's, not the one
+    in force when the load runs."""
+    slots = 144  # a day: eight hours of sun, then none
+    energy = value_energy(
+        PLANT,
+        [MORNING + i * SLOT for i in range(slots)],
+        [[pv_kw] * 48 + [0.0] * 96],
+        [1.0] * slots,
+        0.2,
+        [0.30] * slots,
+        [2 * EXPORT] + [EXPORT] * (slots - 1),  # dearer now than at the fill
+        step=SLOT,
+        lots=_pool(_bought(BATTERY.capacity_kwh * 0.2, EXPORT)),
+    )
+    assert energy.model is not None
+    flows = energy.model.flows[0]
+    spills = any(f.pv_export > 0.1 for f in flows)
+    assert spills == (pv_kw == 4.0)
+    assert flows[0].pv_to_battery > 0.3
+    pv = energy.pv_value[0]
+    assert pv is not None
+    assert energy.price[0] == pytest.approx(pv.per_kwh)
+    if spills:
+        assert energy.price[0] == pytest.approx(EXPORT, abs=0.002)  # each slot's losses
+    else:
+        assert 0.2 < energy.price[0] < 0.30
+
+
 def test_the_supply_stack_prices_the_battery_and_pv_as_the_slot_does() -> None:
-    """The stack's battery step is the stored cost's, and its PV step the export."""
+    """The stack's battery step is the stored cost's, and its PV step the make-up's: the
+    export where the median day's battery fills, else more."""
     from microgrid.cli.dataset import read_dataset
     from microgrid.cli.offline import load_setup, value
 
@@ -231,15 +264,22 @@ def test_the_supply_stack_prices_the_battery_and_pv_as_the_slot_does() -> None:
     valuation = value(
         load_setup(data), read_dataset(data), datetime(2026, 10, 22, 11, 3, tzinfo=UTC)
     )
-    checked = 0
+    checked = filled = short = 0
     for slot in valuation.slots:
         steps = {step.source.value: step.per_kwh for step in slot.supply}
         if slot.battery_value is not None and "battery" in steps and slot.regime == "battery":
             assert steps["battery"] == pytest.approx(slot.battery_value.per_kwh, abs=0.01)
             checked += 1
         if "pv" in steps and slot.regime == "battery":  # no top-up in the slot
-            assert steps["pv"] == pytest.approx(slot.p_export)
+            assert slot.battery_value is not None
+            filled += slot.certainty_spill > 0.5
+            short += slot.certainty_spill < 0.5
+            if slot.certainty_spill > 0.5:
+                assert steps["pv"] == pytest.approx(slot.p_export, abs=0.005)
+            else:
+                assert steps["pv"] > slot.p_export + 0.05
     assert checked > 50
+    assert filled and short
 
 
 def test_a_live_revaluation_prices_from_the_lots_now_else_the_valuations() -> None:

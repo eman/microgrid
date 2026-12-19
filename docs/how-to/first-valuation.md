@@ -48,12 +48,12 @@ uv run microgrid value --data examples/dataset --at 2026-10-22T13:00 --slots 6
 ```text
 valued at 2026-10-22 13:00 CEST: stored_value_v1, 285 slots, degraded: none
 slot                     import   export  marginal  surplus kW  regime
-2026-10-22 13:00 CEST    0.3000   0.0700    0.0700       0.000  battery
-2026-10-22 13:10 CEST    0.3000   0.0700    0.0700       0.000  battery
-2026-10-22 13:20 CEST    0.3000   0.0700    0.0700       0.000  battery
-2026-10-22 13:30 CEST    0.3000   0.0700    0.0700       0.000  battery
-2026-10-22 13:40 CEST    0.3000   0.0700    0.0700       0.000  battery
-2026-10-22 13:50 CEST    0.3000   0.0700    0.0700       0.000  battery
+2026-10-22 13:00 CEST    0.3000   0.0700    0.1827       0.000  battery
+2026-10-22 13:10 CEST    0.3000   0.0700    0.1827       0.000  battery
+2026-10-22 13:20 CEST    0.3000   0.0700    0.1827       0.000  battery
+2026-10-22 13:30 CEST    0.3000   0.0700    0.1827       0.000  battery
+2026-10-22 13:40 CEST    0.3000   0.0700    0.1827       0.000  battery
+2026-10-22 13:50 CEST    0.3000   0.0700    0.1827       0.000  battery
 ```
 
 The first line gives the valuation's kind: `stored_value_v1` means every input could be
@@ -68,15 +68,15 @@ then.
 - **285 slots**: the horizon runs 48 hours from the slot under way, cut where the load
   forecast received by then ends.
 - **import 0.30, export 0.07**: the input prices for the slot.
-- **marginal 0.0700**: one more kWh used now costs the export price, well under the
-  import price. PV is charging the battery, and a kWh used now would take PV from it:
-  solar, which costs the export the site gives up by using it
+- **marginal 0.1827**: one more kWh used now costs less than the import, and more than the
+  export. PV is charging the battery, and a kWh used now would take PV from it. The
+  battery will not fill today, so the plant buys that kWh back overnight, at 0.18
   ([why](../methodology/stored-value.md#the-dead-band)).
 - **surplus 0.000**: nothing is spilling; the battery takes all the spare PV.
 - **regime battery**: one more kWh comes out of the battery's cycle.
 
 A load bigger than the PV now charging the battery takes the rest from the battery,
-whose energy cost more: the week's solar and the night's top-up at 0.18
+at what its energy cost, about 0.137: the week's solar and the night's top-up at 0.18
 ([The supply stack](../methodology/stored-value.md#the-supply-stack)).
 
 ## 5. Try other moments
@@ -101,8 +101,8 @@ uv run microgrid live --data examples/dataset --from 2026-10-22T13:00 --to 2026-
 ```
 ```text
 at                         marginal   import  surplus kW  regime   degraded
-2026-10-22 13:00:00 CEST     0.0700   0.3000       0.000  battery  -
-2026-10-22 13:01:00 CEST     0.0700   0.3000       0.000  battery  -
+2026-10-22 13:00:00 CEST     0.1823   0.3000       0.000  battery  -
+2026-10-22 13:01:00 CEST     0.1824   0.3000       0.000  battery  -
 ...
 ```
 

@@ -37,12 +37,11 @@ battery, an import price of 0.30 all day, export at 0.07, and losses ignored:
 | Day | What happens | The price of a kWh | Imports billed | PV used, at the export it gave up |
 |---|---|---|---|---|
 | **Sunny** | the battery fills by 14:00 and spills; it carries the house through the night | 0.07 in every slot: the sun, or the battery's solar | 0 | 20 × 0.07 = 1.40 |
-| **Short** | 12 kWh of PV, none spilled; the plant buys 8 kWh at 0.30 | 0.07 where the sun or the battery's solar serves it, 0.30 where the grid does | 8 × 0.30 = 2.40 | 12 × 0.07 = 0.84 |
+| **Short** | 12 kWh of PV, none spilled: 5 straight to the house, 7 through the battery; the plant buys 8 kWh at 0.30 | 0.07 where the battery's solar serves it, 0.30 where the grid does or the sun is charging the battery | 8 × 0.30 = 2.40 | 12 × 0.07 = 0.84 |
 
 On the short day the average cost is (2.40 + 0.84) / 20 = 0.162 in every slot, morning
-and evening alike. It hides the fact that matters: some hours run on the sun's energy
-and some on the grid's, and a load that runs in the first costs the site 0.07 a kWh, in
-the second 0.30.
+and evening alike. It hides the fact that matters: nothing is spilled, so a kWh more
+taken from the sun is a kWh less in the battery, and the site buys it at 0.30.
 
 The battery's price is an average too, but of one thing: the energy in the battery, the
 source the next kWh would come from. Which lot of that energy a kWh is "drawn" from is
@@ -57,12 +56,14 @@ paid: the imports billed, plus the PV used at the export it gave up.
 | Day | Load at its price | Imports + PV used | Difference, *R* |
 |---|---|---|---|
 | Sunny | 20 × 0.07 = 1.40 | 0 + 1.40 | **0** |
-| Short | 12 × 0.07 + 8 × 0.30 = 3.24 | 2.40 + 0.84 | **0** |
+| Short | 5 × 0.30 + 7 × 0.07 + 8 × 0.30 = 4.39 | 2.40 + 0.84 = 3.24 | **1.15** |
 
-Losses ignored, the books balance exactly: each kWh pays what its own energy cost. With
-losses they still balance: a battery kWh's price includes the loss of the round trip,
-and the site paid for that loss in the extra solar or grid energy it stored. What is
-left is small and named:
+Losses ignored, the sunny day balances exactly. On the short day the price of a kWh of
+sun is what one *more* would cost, an import, and the 5 kWh the house took straight from
+the sun gave up less than that: 5 × (0.30 − 0.07) = 1.15. That is the difference between
+a marginal price and a bill, and it is there wherever the battery will not fill. With
+losses, a battery kWh's price includes the loss of the round trip, and the site paid for
+that loss in the extra solar or grid energy it stored. What else is left is named:
 
 - **the discharge's wear**, which the load pays and no bill shows: the battery's own
   account, for its life;
@@ -75,9 +76,8 @@ left is small and named:
 
 The [make-up alternative](stored-value.md#the-make-up-alternative) prices the battery's
 kWh by what replaces it instead. On the short day it says every kWh costs 0.30, because
-any kWh is made up by an import: the load pays 6.00 against 3.24, and *R* = 2.76 is the
-battery's arbitrage, the solar it stored at 0.07 serving the house in place of imports
-at 0.30.
+any kWh is made up by an import: the load pays 6.00 against 3.24, and *R* = 2.76 is
+the solar, stored or not, serving the house in place of imports at 0.30.
 
 ## Each slot is priced as an unannounced kWh
 
@@ -90,7 +90,8 @@ each price holds for, so a scheduler can see when a load is too big for the marg
 ## The general rule
 
 > The marginal price of a slot is what one more kWh used in it costs the site: the
-> export given up for PV that would have spilled, the import price for the grid, and
+> export given up for PV that would have spilled, now or once the battery is full; the
+> later import for PV the battery would have kept; the import price for the grid; and
 > for the battery what the energy it holds cost, through its losses and wear, but no
 > more than the sun that will refill it. All of it under the plant's own dispatch,
 > given the prices, the PV and load forecasts and the battery's state and lots now.

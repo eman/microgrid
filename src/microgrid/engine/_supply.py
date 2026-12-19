@@ -10,8 +10,8 @@ with its power and its price, in the order the plant serves a load from them
 
 1. **spill**: PV exported or curtailed, at the export it would have earned
    (0 where curtailed);
-2. **pv**: PV charging the battery, diverted, at the bottom of the battery's
-   dead band (``core.value``, ``Served.PV``);
+2. **pv**: PV charging the battery, diverted, at what makes it up
+   (``FlowPrices.pv_prices``, ``Served.PV``);
 3. **battery**: discharge up to its limit and the energy above its reserve
    before the slot's charge (the plant model's ``Storage.headroom``: the PV
    charge is the pv step's), at the top of its dead band;

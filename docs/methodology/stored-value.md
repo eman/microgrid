@@ -100,7 +100,7 @@ where it comes from:
 
 | The kWh comes from | It costs | Why |
 |---|---|---|
-| PV that was charging the battery | `p_export` now | it is solar: a load that takes it gives up the export the site gave up to store it |
+| PV that was charging the battery | what makes it up ([the make-up rule](make-up-rule.md)): the export where the battery will fill and spill, else the later import, less the losses and wear spared | the battery ends the slot a kWh short: a kWh less is exported once it is full, or a kWh more is imported |
 | the battery, discharging or able to | `v / η_d + c_dis` | the battery delivers a kWh more: it draws `1/η_d` stored kWh at `v` each, and wears `c_dis` |
 
 Here `η_c` and `η_d` are the charge and discharge efficiencies, and `c_dis` the wear per
@@ -111,14 +111,17 @@ wear is not in `v`: it was spent when the energy was stored. The inverter's fixe
 (standby, and its extra draw while the battery works) are the plant model's: a
 marginal kWh does not pay them.
 
-One exception: **where the grid is topping the battery up in the same slot**, PV a load
-diverts from charging is replaced by the grid there and then, so it costs that import.
-That replacement is no forecast; it happens in the slot. The same holds for the grid's
-own charge diverted at an import limit.
+**Where the grid is topping the battery up in the same slot**, PV a load diverts from
+charging is replaced by the grid there and then, so it costs that import. The grid's own
+charge diverted at an import limit is priced the same way as PV diverted.
 
-Between the two lies the **dead band**: a battery kWh costs more than the solar that
-charged it, by the round trip's loss and the discharge's wear. A load gains nothing by
-taking energy through the battery that it could take from the sun directly.
+Where both rest on the same value, they leave a gap between them, the **dead band**: a
+battery kWh costs more than the PV, by the round trip's loss and the wear. That is so
+where the battery will fill and the energy in it cost at least the refill, which then
+bounds it. Otherwise they answer different questions, and PV diverted can cost more than
+a battery kWh: the first is priced at what makes it up, the second at what the energy
+already in the battery cost. A battery that will not fill is one case; solar stored when
+the export was lower than it will be at the fill is another.
 
 ## The cases, with numbers
 
@@ -133,8 +136,10 @@ enters a refill). Export 0.07, a night import of 0.18:
 | grid energy at 0.18, and the sun refills it first | min(0.1895, (0.07 + 0.02) / 0.95) = 0.0947 | 0.0947 / 0.95 + 0.02 = **0.1197** |
 | energy of unknown origin, import now 0.18 | as bought: 0.1895 | **0.2194** |
 
-PV diverted from charging costs the export now, 0.07, in every case (outside a slot
-where the grid is topping the battery up).
+PV diverted from charging does not depend on what the battery holds. It costs 0.07 where
+the battery will fill and spill, and the import it leads to, less the losses and wear
+spared, where it will not: 0.2327 for an import of 0.30 ([the table
+below](#the-make-up-alternative)).
 
 Read the table this way:
 
@@ -175,7 +180,8 @@ battery's conversion. There `v` is
 - **after the battery runs empty, or at the horizon**, what it would have saved the
   house: `v = η_d × (p − c_dis)`;
 
-and PV diverted costs `η_c × v − c_ch`, the battery charged a kWh less. With the
+and PV diverted costs `η_c × v − c_ch`, the battery charged a kWh less, which is what it
+costs on the default rule too. With the
 battery above:
 
 | Make-up event | Make-up price `p` | `v` | PV diverted costs | A battery kWh costs |
@@ -194,10 +200,11 @@ asks ([Tune the engine](../how-to/tune-engine.md#you-want-a-kwh-priced-by-its-re
 A slot's price is what serves the kWh in it. A scheduler with a choice may want the
 price of each source separately, and why it is what it is. Each slot gives:
 
-- **`pv_value`**: a PV kWh diverted to a flexible load, at the bottom of the dead band
-  (the export price), with its `routing`, where that PV would otherwise have gone:
-  `export`, `curtail` or `battery`. Its `weight` is the share of scenarios in which PV
-  had spare to give.
+- **`pv_value`**: a PV kWh diverted to a flexible load, with its `routing`, where that PV
+  would otherwise have gone. `export` or `curtail`: it is spilling now, at the
+  export price now, or 0 where an export limit curtails any of it. `battery`: it was
+  charging the battery, at what makes it up (the export only where the battery will fill
+  and spill). Its `weight` is the share of scenarios in which PV had spare to give.
 - **`battery_value`**: a battery kWh drawn for a flexible load, at the top of the dead
   band, with what `displaces` it: `export` (the battery would have filled and spilled,
   or an export run ends sooner) or `later_import` (a top-up, an import once it runs
@@ -215,7 +222,7 @@ price holds for in the slot, in the order the plant serves a load:
 
 1. **`spill`**: PV exported or curtailed, at the export it would have earned (0 where
    curtailed);
-2. **`pv`**: PV charging the battery, diverted, at the bottom of the dead band;
+2. **`pv`**: PV charging the battery, diverted, at what makes it up;
 3. **`battery`**: discharge up to its limit and the energy above its reserve, at the
    top of the dead band. The reserve is the plant file's, or the higher one the plant
    reports keeping ([reserve](../concepts/inputs.md#reserve)); where the meters show the
@@ -235,9 +242,10 @@ slots draws it down for the later ones, which their stacks do not know.
 **The stack is the [median PV case](../concepts/outputs.md#the-median-pv-case)'s;
 `marginal_cost` is the average over all the scenarios.** So the first step's price and
 `marginal_cost` can differ. In the example dataset at 13:00 local on 2026-10-22 the
-stack reads 1.08 kW of PV charging the battery at 0.07, then up to 6 kW from the
+stack reads 1.08 kW of PV charging the battery at 0.1836 (the battery does not fill that day, and the kWh is
+bought back at the night's 0.18), then up to 6 kW from the
 battery at 0.1365 (it holds the week's solar and the night's top-up), then the grid at
-0.30; `marginal_cost` is 0.07. A 1 kW load runs on diverted PV; a 3 kW
+0.30; `marginal_cost` is 0.1827. A 1 kW load runs on diverted PV; a 3 kW
 load pays partly at the battery's step. [Use the prices in a
 scheduler](../how-to/scheduler.md) prices a load across the stack.
 

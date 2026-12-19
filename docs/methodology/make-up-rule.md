@@ -5,16 +5,18 @@ make-up rule follows the plant forward to the first event that settles who makes
 kWh up: the sun, a grid top-up, or the house importing once the battery runs empty.**
 
 Every valuation finds this event, slot by slot and scenario by scenario, and what it
-finds shapes the price in two ways:
+finds shapes the price. **PV a load takes from the battery's charge** costs what makes
+the kWh up, through the battery. **A kWh the battery delivers** depends on the setting:
 
 - **On the default rule** (`engine/2`'s `battery_value = "stored_cost"`), a battery kWh
   costs [what the energy in the battery cost](stored-value.md). The event bounds it in
   one case: **where the first event is a fill**, the sun refills the room a draw frees,
   so a kWh drawn costs no more than that sun. The events also set `certainty_spill`,
   `displaces` and the regime.
-- **Under `battery_value = "replacement"`**, the event prices the battery's cycle
-  outright: a kWh costs what makes it up, carried through the battery's losses and
-  wear. The rest of this page describes that rule, and the tables give both.
+- **Under `battery_value = "replacement"`**, the event prices it outright
+  too: it costs what makes it up, carried through the battery's losses and wear.
+
+The rest of this page describes the make-up, and the tables give both settings.
 
 ## Why the default does not price by the replacement
 
@@ -39,9 +41,8 @@ A kWh a flexible load uses in a slot comes from one of three places:
   it would have.
 
 The first two are priced in the slot itself. The third is the battery's: PV diverted
-costs the export now (the import, where the grid tops the battery up in the same slot),
-and a battery kWh costs its stored cost, on the default rule;
-under `replacement` both are paid for whenever the battery makes up the missing kWh. So
+costs what makes the missing kWh up, on either rule, and a battery kWh costs its stored
+cost on the default rule, what makes it up under `replacement`. So
 the rule follows the plant's projection forward.
 
 ## The events
@@ -61,10 +62,12 @@ flowchart TD
     Q1 -- yes --> P1["export price now<br/>(0 if curtailed)"]
     Q1 -- no --> Q2{"House importing now; or, with no PV<br/>charging the battery, it is held,<br/>empty or at its discharge limit?"}
     Q2 -- yes --> P2["import price now"]
-    Q2 -- no --> Q3["The battery's cycle:<br/>follow the projection forward"]
+    Q2 -- no --> Q4{"PV charging the battery?"}
+    Q4 -- "yes: the load takes it" --> R["the make-up price at the first event,<br/>through the battery"]
+    Q4 -- "no: the battery delivers it" --> Q3["follow the projection forward"]
     Q3 --> E1["fills and spills first:<br/>the stored cost, at most the refill"]
     Q3 --> E2["grid top-up, runs empty,<br/>or none in the horizon:<br/>the stored cost"]
-    E2 -. "under replacement" .-> R["the make-up price there,<br/>through the battery"]
+    E2 -. "under replacement" .-> R
 ```
 
 *Held*: the plant keeping the battery from discharging, while it tops it up, keeps it
@@ -77,8 +80,9 @@ Nothing later sees the difference.
 
 **The fill: the export price at the first spill.** A kWh taken earlier delays the moment
 the battery is full by one kWh's worth, so the kWh lost is the one at the start of the
-spill, whatever the export price does later. This is the event the default rule reads:
-the refill is solar that would have spilled, so a battery kWh costs no more than that.
+spill, whatever the export price does later. On the default rule this
+event also bounds a battery kWh: the refill is solar that would have spilled, so the kWh
+costs no more than that.
 
 **The top-up: the import price where the top-up binds.** If the plant will charge from
 the grid to reach a target, every kWh taken before then is one more kWh it buys there.
@@ -86,8 +90,8 @@ the grid to reach a target, every kWh taken before then is one more kWh it buys 
 ### The empty event: the cheapest import before the need
 
 When the battery runs empty, the house imports. A kWh taken from the battery earlier
-means the house imports one more kWh before the battery is refilled. Under
-`replacement` the rule prices that kWh at **the cheapest import price from the slot
+means the house imports one more kWh before the battery is refilled. The
+rule prices that kWh at **the cheapest import price from the slot
 until the battery runs empty**, with no battery losses or wear on top.
 
 The reason is a substitution, not a purchase into the battery. Between now and the empty
@@ -142,12 +146,14 @@ The battery runs empty at 20:20, inside the expensive hours.
 | Slot | What the plant is doing | First event | Make-up | Published | Replacement |
 |---|---|---|---|---|---|
 | 09:00 | the battery serving the house | empty at 20:20 | 0.30, the cheapest import from 09:00 to 20:20 | 0.10 | 0.30 |
-| 14:00 | PV charging the battery | empty at 20:20 | 0.30 | 0.07 | 0.23 |
+| 14:00 | PV charging the battery | empty at 20:20 | 0.30 | 0.23 | 0.23 |
 | 18:00 | the battery serving the house | empty at 20:20 | 0.45: no cheaper hour is left before then | 0.10 | 0.45 |
 | 22:00 | empty, importing | importing now | | 0.30 | 0.30 |
 
 The battery holds only solar all day, so its kWh costs what that solar cost, morning
-and evening alike. The make-up rule prices the shortfall instead: a kWh taken in the
+and evening alike. At 14:00 a kWh taken is PV on its way into a battery that will not
+fill: no export is given up, and the house imports it later, so both rules price it at
+that import, less the losses and wear spared. For a battery kWh the make-up rule prices the shortfall instead: a kWh taken in the
 morning is one more kWh the house imports before the battery runs empty, at the day
 rate, and in the peak at the peak's.
 
@@ -160,8 +166,7 @@ rate, and in the peak at the peak's.
 | 18:00 | the battery serving the house | empty at 04:40 the next morning | 0.18, the night rate | 0.27 | 0.18 |
 
 At 14:00 the top-up is under way, so PV a load diverts from charging is replaced by the
-grid in that same slot: that is no forecast, and both rules price it at the import,
-0.30. The top-up buys grid energy at 0.30, so from the afternoon a battery kWh is mostly
+grid in that same slot, and both rules price it at the import, 0.30. The top-up buys grid energy at 0.30, so from the afternoon a battery kWh is mostly
 that energy: 0.27, the blend of it and the morning's solar, through the battery. The make-up
 rule looks the other way: at 09:00 a kWh taken is one more kWh the top-up buys (0.37, the
 [case above](#why-the-default-does-not-price-by-the-replacement)); at 18:00 the
@@ -180,10 +185,11 @@ energy is solar charged at 0.05.
 | sunny, 09:00 | fills at 10:40 | 0.05 | 0.05 |
 | sunny, 22:00 | fills tomorrow at 10:50 | 0.08 | 0.10 |
 | dull, 09:00 | empty at 20:20 | 0.08 | 0.25 |
-| dull, 14:00 (PV charging) | empty at 20:20 | 0.05 | 0.19 |
+| dull, 14:00 (PV charging) | empty at 20:20 | 0.19 | 0.19 |
 
-The tariff is flat, yet the price is not: a kWh from the sun or from the battery's
-solar costs 0.05 to 0.08, a kWh from the grid 0.25.
+The tariff is flat, yet the price is not: a kWh of sun the battery would have spilled, or
+of the battery's solar, costs 0.05 to 0.08; sun a battery that will not fill would have
+kept, 0.19; a kWh from the grid, 0.25.
 
 **A dynamic tariff**: a different import price every hour (0.12 at 03:00, 0.07 at
 12:00, 0.42 at 18:00), export at half the import; the battery's 07:00 energy is solar
@@ -214,8 +220,9 @@ Before looking ahead, the rule checks the slot:
   price, even though the house was not importing.
 
 Otherwise the kWh is the battery's: PV diverted from charging it, or a kWh more
-discharged. On the default rule it costs what the [stored-value
-page](stored-value.md) says; under `replacement`, the event ahead prices it.
+discharged. PV diverted is priced by the event ahead. So is a battery kWh under
+`replacement`; on the default rule it costs what the [stored-value
+page](stored-value.md) says.
 
 ## Limits and unusual plants
 

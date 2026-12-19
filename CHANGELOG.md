@@ -4,6 +4,18 @@ Each user-visible change, under the release it ships in.
 
 ## [Unreleased]
 
+### Fixed
+
+- PV a load takes from the battery's charge costs the export only where the battery would
+  fill and spill ([#42](https://github.com/eman/microgrid/issues/42)). On a day it does
+  not, the default rule (`battery_value = "stored_cost"`) priced that kWh at the export
+  although none was given up; it now costs what makes it up (the later import, less the
+  losses and wear spared), as under `"replacement"`. `marginal_cost`, `pv_value` and the
+  `pv` step of `supply` rise in those slots. Where the battery does fill, the kWh costs the
+  export when it fills, not the export now, through the charge's losses and wear in the two
+  slots: about the same on a flat export price, different on one that varies, and about 0
+  where that PV would be curtailed. What a battery kWh costs is unchanged. The model is `pricing/1.5`.
+
 ## [0.2.1] - 2026-12-04
 
 ### Added

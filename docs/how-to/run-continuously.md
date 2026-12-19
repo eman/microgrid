@@ -131,8 +131,8 @@ print(live.kind, live.degraded, round(live.marginal_cost or 0, 4))
 ```
 
 ```text
-stored_value_v1 0.0752
-stored_value_v1 () 0.07
+stored_value_v1 0.075
+stored_value_v1 () 0.1098
 ```
 
 `microgrid.cli.offline.live` is a complete client of this shape, run over a dataset

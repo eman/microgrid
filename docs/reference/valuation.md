@@ -14,7 +14,7 @@ field's meaning is defined once in [Outputs](../concepts/outputs.md).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `model_version` | string | the version of the price rule and plant model that made it (`pricing/1.4`); it changes when a change to either would change a value |
+| `model_version` | string | the version of the price rule and plant model that made it (`pricing/1.5`); it changes when a change to either would change a value |
 | `now` | time | the moment valued, to the whole second |
 | `kind` | `stored_value_v1`, `fallback_import`, `unpriced` | how the values were made ([kinds](causes.md#kinds)) |
 | `degraded` | list of causes | the inputs that could not be used ([causes](causes.md)) |
@@ -63,7 +63,7 @@ week's solar and the night's top-up at 0.18 (the lots from the dataset's meters)
 
 ```json
 {
-  "model_version": "pricing/1.4",
+  "model_version": "pricing/1.5",
   "now": "2026-10-22T11:00:00+00:00",
   "kind": "stored_value_v1",
   "degraded": [],
@@ -84,14 +84,14 @@ week's solar and the night's top-up at 0.18 (the lots from the dataset's meters)
       "surplus_kw": 0.0,
       "surplus_kw_p10": 0.0,
       "regime": "battery",
-      "marginal_cost": 0.07,
-      "marginal_cost_p10": 0.07,
+      "marginal_cost": 0.18265644253323962,
+      "marginal_cost_p10": 0.18197729057412768,
       "certainty_spill": 0.0,
       "certainty_covered": 1.0,
-      "pv_value": {"per_kwh": 0.07, "routing": "battery", "weight": 1.0},
+      "pv_value": {"per_kwh": 0.18265644253323965, "routing": "battery", "weight": 1.0},
       "battery_value": {"per_kwh": 0.13651794998444183, "displaces": "later_import", "weight": 1.0},
       "supply": [
-        {"source": "pv", "kw": 1.0833000000000002, "per_kwh": 0.07},
+        {"source": "pv", "kw": 1.0833000000000002, "per_kwh": 0.18356251365009651},
         {"source": "battery", "kw": 6.0, "per_kwh": 0.13651794998444183},
         {"source": "grid", "kw": null, "per_kwh": 0.3}
       ],
@@ -102,12 +102,13 @@ week's solar and the night's top-up at 0.18 (the lots from the dataset's meters)
 }
 ```
 
-Read it as: one more kWh now costs 0.07, because it would take PV that is charging the
-battery, and that PV costs the export the site gives up. Up to about 1.08 kW is
-available at that price; beyond it the battery gives up to 6 kW at about 0.137, what
+Read it as: one more kWh now costs about 0.18, because it would take PV that is charging
+the battery. The battery will not fill that day, so no export is given up: the kWh is
+bought back from the grid at the night's 0.18. Up to about 1.08 kW is available at that
+price; beyond it the battery gives up to 6 kW at about 0.137, what
 the energy it holds cost through its losses and wear, and beyond that the grid at 0.30.
 
 `marginal_cost` and `pv_value` average over the ten PV scenarios; `supply` is the median
-scenario's alone, so the two can differ; here every scenario agrees.
+scenario's alone, so the two can differ, as they do slightly here.
 [What a stored kWh is worth](../methodology/stored-value.md#the-cases-with-numbers) has
 the arithmetic.

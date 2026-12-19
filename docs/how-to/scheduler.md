@@ -19,8 +19,8 @@ Each is defined in [Outputs](../concepts/outputs.md).
 `marginal_cost` is the price of one more kWh. A load larger than the cheapest step of
 the [supply stack](../methodology/stored-value.md#the-supply-stack) pays the next step
 for the rest. In the example dataset at midday on Thursday, about 1 kW of PV is charging
-the battery: a 1 kW load runs on it at the export price, 0.07, but a 2 kW load takes
-the other kW from the battery at about 0.15. So cost a load across the stack, step by
+the battery: a 1 kW load runs on it at about 0.18, what the kWh is bought back at
+overnight, and a 2 kW load takes the other kW from the battery at about 0.15. So cost a load across the stack, step by
 step.
 
 ## A worked decision
@@ -81,9 +81,9 @@ for w in windows:
 ```
 
 ```text
-cheapest on the median day: Thu 11:30
-Thu 07:00  stack 0.92  marginal 0.66  p10 0.79
-Thu 11:00  stack 0.62  marginal 0.42  p10 0.42
+cheapest on the median day: Thu 22:00
+Thu 07:00  stack 0.99  marginal 0.89  p10 0.91
+Thu 11:00  stack 0.98  marginal 0.92  p10 0.76
 Thu 18:00  stack 0.78  marginal 0.80  p10 0.86
 Fri 01:00  stack 1.08  marginal 1.08  p10 1.08
 Fri 04:00  stack 0.84  marginal 0.87  p10 1.19
@@ -94,14 +94,14 @@ median PV day, costed across the supply stack; `marginal` at the small-load pric
 averaged over the PV scenarios; `p10` at the small-load price on the dull day. Reading
 them:
 
-- **Thursday late morning is cheapest (0.61 from 11:30).** About 1.1 kW of PV is
-  charging the battery, there to divert at the export price, and the other kW comes
-  from the battery at about 0.15: the week's solar and the night's top-up.
-- **The weather barely moves it**: the dull day's figure is the same (0.42 at the
-  small-load price). Even then PV is charging the battery at midday.
-- **Thursday evening costs about the same for a small load or a large one (0.78)**: the
-  battery serves it at what its energy cost, about 0.13 a kWh, against an import of
-  0.42.
+- **Thursday late evening is cheapest (0.77 from 22:00).** The battery serves the load at
+  what its energy cost, about 0.13 a kWh, against an import of 0.30. Thursday 18:00 costs
+  about the same (0.78), against 0.42.
+- **Thursday midday is not cheap (0.98).** PV is charging the battery, but the battery
+  will probably not fill, so a kWh of it is bought back overnight at 0.18; the rest comes
+  from the battery at about 0.15. The dull day's figure is lower (0.76): the battery then
+  runs empty before the plant tops it up, so the kWh is an import the battery would have
+  saved at 0.18, less the losses and wear of the trip.
 - **Friday 01:00 costs 1.08 whatever the weather**: the plant holds the battery in its
   grid-charge window, so the load runs on the night import at 0.18.
 - **Friday 04:00 (0.84) is a bet on the sun.** From 05:00 the battery holds the night's
