@@ -4,6 +4,8 @@ Each user-visible change, under the release it ships in.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-18
+
 ### Fixed
 
 - PV a load takes from the battery's charge costs the export only where the battery would
@@ -14,7 +16,8 @@ Each user-visible change, under the release it ships in.
   `pv` step of `supply` rise in those slots. Where the battery does fill, the kWh costs the
   export when it fills, not the export now, through the charge's losses and wear in the two
   slots: about the same on a flat export price, different on one that varies, and about 0
-  where that PV would be curtailed. What a battery kWh costs is unchanged. The model is `pricing/1.5`.
+  where that PV would be curtailed. What a battery kWh costs is unchanged. The model is
+  `pricing/1.5`.
 
 ## [0.2.1] - 2026-12-04
 
